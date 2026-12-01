@@ -83,13 +83,28 @@ export const AuditEvent = {
   USER_MFA_ENABLED: 'user.mfa_enabled',
   USER_MFA_DISABLED: 'user.mfa_disabled',
   USER_MFA_BACKUP_CODE_GENERATED: 'user.mfa_backup_code_generated',
-  USER_MFA_RECOVERY_CODES_REGENERATED:
-    'user.mfa_recovery_codes_regenerated',
+  USER_MFA_RECOVERY_CODES_REGENERATED: 'user.mfa_recovery_codes_regenerated',
   USER_MFA_CHALLENGE_SUCCEEDED: 'user.mfa_challenge_succeeded',
   USER_MFA_CHALLENGE_FAILED: 'user.mfa_challenge_failed',
   USER_MFA_RECOVERY_CODE_USED: 'user.mfa_recovery_code_used',
   USER_MFA_RESET: 'user.mfa_reset',
   INSTANCE_MFA_POLICY_UPDATED: 'instance.mfa_policy_updated',
+
+  // Collections
+  COLLECTION_CREATED: 'collection.created',
+  COLLECTION_ARCHIVED: 'collection.archived',
+  COLLECTION_RESTORED: 'collection.restored',
+  COLLECTION_RECORD_CREATED: 'collection.record_created',
+  COLLECTION_RECORD_ARCHIVED: 'collection.record_archived',
+  COLLECTION_RECORD_RESTORED: 'collection.record_restored',
+  COLLECTION_PROPERTY_CREATED: 'collection.property_created',
+  COLLECTION_PROPERTY_UPDATED: 'collection.property_updated',
+  COLLECTION_PROPERTY_ARCHIVED: 'collection.property_archived',
+  COLLECTION_VIEW_UPDATED: 'collection.view_updated',
+  COLLECTION_EXPORTED: 'collection.exported',
+  COLLECTION_IMPORT_COMMITTED: 'collection.import_committed',
+  COLLECTION_ARCHIVE_IMPORTED: 'collection.archive_imported',
+  INSTANCE_COLLECTIONS_SETTING_UPDATED: 'instance.collections_setting_updated',
 
   // License
   LICENSE_ACTIVATED: 'license.activated',
@@ -110,7 +125,7 @@ export const EXCLUDED_AUDIT_EVENTS: Set<string> = new Set([
   AuditEvent.COMMENT_UPDATED,
   AuditEvent.COMMENT_RESOLVED,
   AuditEvent.COMMENT_REOPENED,
-  AuditEvent.ATTACHMENT_UPLOADED
+  AuditEvent.ATTACHMENT_UPLOADED,
 ]);
 
 export const AuditResource = {
@@ -127,6 +142,7 @@ export const AuditResource = {
   WORKSPACE_INVITATION: 'workspace_invitation',
   ATTACHMENT: 'attachment',
   LICENSE: 'license',
+  COLLECTION: 'collection',
 } as const;
 
 export type AuditResourceType =

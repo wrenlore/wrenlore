@@ -29,6 +29,7 @@ import {
   IconPlus,
   IconPointFilled,
   IconTrash,
+  IconTable,
 } from "@tabler/icons-react";
 import {
   appendNodeChildrenAtom,
@@ -73,11 +74,31 @@ import { duplicatePage } from "../../services/page-service.ts";
 interface SpaceTreeProps {
   spaceId: string;
   readOnly: boolean;
+  showCollections: boolean;
 }
 
 const openTreeNodesAtom = atom<OpenMap>({});
 
-export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
+function visibleTree(
+  nodes: SpaceTreeNode[],
+  showCollections: boolean,
+): SpaceTreeNode[] {
+  if (showCollections) return nodes;
+  return nodes
+    .filter(
+      (node) => node.kind !== "collection" && node.kind !== "collection_record",
+    )
+    .map((node) => ({
+      ...node,
+      children: visibleTree(node.children ?? [], false),
+    }));
+}
+
+export default function SpaceTree({
+  spaceId,
+  readOnly,
+  showCollections,
+}: SpaceTreeProps) {
   const { t } = useTranslation();
   const { pageSlug } = useParams();
   const { data, setData, controllers } =
@@ -228,7 +249,10 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
     };
   }, [setTreeApi]);
 
-  const filteredData = data.filter((node) => node?.spaceId === spaceId);
+  const filteredData = visibleTree(
+    data.filter((node) => node?.spaceId === spaceId),
+    showCollections,
+  );
 
   return (
     <div ref={mergedRef} className={classes.treeContainer}>
@@ -419,6 +443,8 @@ function Node({ node, style, dragHandle, tree }: NodeRendererProps<any>) {
             icon={
               node.data.icon ? (
                 node.data.icon
+              ) : node.data.kind === "collection" ? (
+                <IconTable size="18" />
               ) : (
                 <IconFileDescription size="18" />
               )
@@ -435,13 +461,15 @@ function Node({ node, style, dragHandle, tree }: NodeRendererProps<any>) {
         <div className={classes.actions}>
           <NodeMenu node={node} treeApi={tree} spaceId={node.data.spaceId} />
 
-          {tree.props.disableEdit !== true && node.data.canEdit !== false && (
-            <CreateNode
-              node={node}
-              treeApi={tree}
-              onExpandTree={() => handleLoadChildren(node)}
-            />
-          )}
+          {tree.props.disableEdit !== true &&
+            node.data.canEdit !== false &&
+            node.data.kind !== "collection" && (
+              <CreateNode
+                node={node}
+                treeApi={tree}
+                onExpandTree={() => handleLoadChildren(node)}
+              />
+            )}
         </div>
       </Box>
     </>
@@ -608,19 +636,22 @@ function NodeMenu({ node, treeApi, spaceId }: NodeMenuProps) {
             {t("Copy link")}
           </Menu.Item>
 
-          <Menu.Item
-            leftSection={<IconFileExport size={16} />}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              openExportModal();
-            }}
-          >
-            {t("Export page")}
-          </Menu.Item>
+          {node.data.kind !== "collection" && (
+            <Menu.Item
+              leftSection={<IconFileExport size={16} />}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openExportModal();
+              }}
+            >
+              {t("Export page")}
+            </Menu.Item>
+          )}
 
           {treeApi.props.disableEdit !== true &&
-            node.data.canEdit !== false && (
+            node.data.canEdit !== false &&
+            node.data.kind !== "collection" && (
               <>
                 <Menu.Item
                   leftSection={<IconCopy size={16} />}

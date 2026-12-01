@@ -1,13 +1,16 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { CreatePageDto, ContentFormat } from '../dto/create-page.dto';
 import { ContentOperation, UpdatePageDto } from '../dto/update-page.dto';
 import { PageHistoryRepo } from '@wrenlore/db/repos/page/page-history.repo';
 import { PageRepo } from '@wrenlore/db/repos/page/page.repo';
+import { InstanceSettingRepo } from '@wrenlore/db/repos/instance-setting/instance-setting.repo';
 import { PagePermissionRepo } from '@wrenlore/db/repos/page/page-permission.repo';
 import { InsertablePage, Page, User } from '@wrenlore/db/types/entity.types';
 import { PaginationOptions } from '@wrenlore/db/pagination/pagination-options';
@@ -56,6 +59,7 @@ import {
   PagePermissionRole,
 } from '../../../common/helpers/types/permission';
 import { PagePermissionMemberDto } from '../dto/page-permission.dto';
+import { WsService } from '../../../ws/ws.service';
 
 @Injectable()
 export class PageService {
@@ -74,6 +78,8 @@ export class PageService {
     private collaborationGateway: CollaborationGateway,
     private readonly watcherService: WatcherService,
     private readonly pageHistoryRepo: PageHistoryRepo,
+    @Optional() private readonly wsService?: WsService,
+    @Optional() private readonly settings?: InstanceSettingRepo,
   ) {}
 
   async findById(
@@ -94,6 +100,7 @@ export class PageService {
     workspaceId: string,
     createPageDto: CreatePageDto,
     trx?: KyselyTransaction,
+    kind: 'document' | 'collection' | 'collection_record' = 'document',
   ): Promise<Page> {
     let parentPageId = undefined;
 
@@ -110,6 +117,21 @@ export class PageService {
         parentPage.spaceId !== createPageDto.spaceId
       ) {
         throw new NotFoundException('Parent page not found');
+      }
+      if (kind === 'document' && parentPage.kind !== 'document') {
+        throw new BadRequestException(
+          'Documents cannot be created inside a Collection or record',
+        );
+      }
+      if (kind === 'collection_record' && parentPage.kind !== 'collection') {
+        throw new BadRequestException(
+          'Collection records must belong to a Collection page',
+        );
+      }
+      if (kind === 'collection' && parentPage.kind === 'collection_record') {
+        throw new BadRequestException(
+          'Collections cannot be created inside a record',
+        );
       }
 
       parentPageId = parentPage.id;
@@ -130,24 +152,28 @@ export class PageService {
       ydoc = createYdocFromJson(prosemirrorJson);
     }
 
-    const page = await this.pageRepo.insertPage({
-      slugId: generateSlugId(),
-      title: createPageDto.title,
-      position: await this.nextPagePosition(
-        createPageDto.spaceId,
-        parentPageId,
-        trx,
-      ),
-      icon: createPageDto.icon,
-      parentPageId: parentPageId,
-      spaceId: createPageDto.spaceId,
-      creatorId: userId,
-      workspaceId: workspaceId,
-      lastUpdatedById: userId,
-      content,
-      textContent,
-      ydoc,
-    }, trx);
+    const page = await this.pageRepo.insertPage(
+      {
+        slugId: generateSlugId(),
+        title: createPageDto.title,
+        position: await this.nextPagePosition(
+          createPageDto.spaceId,
+          parentPageId,
+          trx,
+        ),
+        icon: createPageDto.icon,
+        parentPageId: parentPageId,
+        spaceId: createPageDto.spaceId,
+        creatorId: userId,
+        workspaceId: workspaceId,
+        lastUpdatedById: userId,
+        kind,
+        content,
+        textContent,
+        ydoc,
+      },
+      trx,
+    );
 
     if (!trx) this.notifyCreated(page);
     return page;
@@ -164,10 +190,13 @@ export class PageService {
       .catch((err) =>
         this.logger.warn(`Failed to queue add-page-watchers: ${err.message}`),
       );
-
   }
 
-  async nextPagePosition(spaceId: string, parentPageId?: string, trx?: KyselyTransaction) {
+  async nextPagePosition(
+    spaceId: string,
+    parentPageId?: string,
+    trx?: KyselyTransaction,
+  ) {
     let pagePosition: string;
 
     const lastPageQuery = dbOrTx(this.db, trx)
@@ -212,13 +241,62 @@ export class PageService {
     page: Page,
     updatePageDto: UpdatePageDto,
     user: User,
-  ): Promise<Page> {
+  ): Promise<Page & { titleRevision?: number }> {
+    let collectionInvalidation:
+      | { collectionId: string; titleRevision: number }
+      | undefined;
     await executeTx(this.db, async (trx) => {
+      const lockedRecord =
+        page.kind === 'collection_record' && updatePageDto.title !== undefined
+          ? await trx
+              .selectFrom('collectionRecords')
+              .select(['collectionId', 'titleRevision'])
+              .where('pageId', '=', page.id)
+              .forUpdate()
+              .executeTakeFirst()
+          : undefined;
       const current = await this.pageRepo.findById(page.id, {
         withLock: true,
         trx,
       });
       if (!current) throw new NotFoundException('Page not found');
+      if (
+        current.kind !== 'document' &&
+        !(await this.settings?.isCollectionsEnabled(current.workspaceId))
+      ) {
+        throw new NotFoundException(
+          'Collections is not enabled in this workspace',
+        );
+      }
+      if (current.kind === 'collection_record' && current.deletedAt) {
+        throw new NotFoundException('Collection record not found');
+      }
+      const recordTitleChanged =
+        current.kind === 'collection_record' &&
+        updatePageDto.title !== undefined &&
+        updatePageDto.title !== current.title;
+      if (recordTitleChanged) {
+        if (!lockedRecord) {
+          throw new NotFoundException('Collection record not found');
+        }
+        if (
+          updatePageDto.expectedTitleRevision === undefined ||
+          Number(lockedRecord.titleRevision) !==
+            updatePageDto.expectedTitleRevision
+        ) {
+          throw new ConflictException({
+            code: 'COLLECTION_TITLE_CONFLICT',
+            current: {
+              value: current.title ?? '',
+              revision: Number(lockedRecord.titleRevision),
+            },
+            attempted: {
+              value: updatePageDto.title,
+              revision: updatePageDto.expectedTitleRevision,
+            },
+          });
+        }
+      }
       const contributorIds = [
         ...new Set([...(current.contributorIds ?? []), user.id]),
       ];
@@ -233,6 +311,39 @@ export class PageService {
         page.id,
         trx,
       );
+      if (recordTitleChanged && lockedRecord) {
+        const record = await trx
+          .updateTable('collectionRecords')
+          .set({
+            titleRevision: sql`title_revision + 1`,
+            updatedAt: new Date(),
+          })
+          .where('pageId', '=', current.id)
+          .where('titleRevision', '=', lockedRecord.titleRevision)
+          .returning(['collectionId', 'titleRevision'])
+          .executeTakeFirst();
+        if (!record) {
+          throw new ConflictException({ code: 'COLLECTION_TITLE_CONFLICT' });
+        }
+        await trx
+          .insertInto('collectionEvents')
+          .values({
+            collectionId: record.collectionId,
+            recordPageId: current.id,
+            actorId: user.id,
+            actorType: 'user',
+            operation: 'title.updated',
+            baseRevision: Number(lockedRecord.titleRevision),
+            committedRevision: record.titleRevision,
+            beforeValue: { value: current.title ?? '' },
+            afterValue: { value: updatePageDto.title },
+          })
+          .execute();
+        collectionInvalidation = {
+          collectionId: record.collectionId,
+          titleRevision: Number(record.titleRevision),
+        };
+      }
       if (
         (updatePageDto.title !== undefined &&
           updatePageDto.title !== current.title) ||
@@ -242,6 +353,20 @@ export class PageService {
         await this.pageHistoryRepo.scheduleHistory(current, [user.id], trx);
       }
     });
+
+    if (collectionInvalidation && this.wsService && page.parentPageId) {
+      await this.wsService.emitPageScopedEvent(
+        page.spaceId,
+        page.parentPageId,
+        {
+          operation: 'collectionInvalidated',
+          collectionId: collectionInvalidation.collectionId,
+          recordPageId: page.id,
+          reason: 'title.changed',
+          titleRevision: collectionInvalidation.titleRevision,
+        },
+      );
+    }
 
     this.generalQueue
       .add(QueueJob.ADD_PAGE_WATCHERS, {
@@ -268,13 +393,19 @@ export class PageService {
       );
     }
 
-    return await this.pageRepo.findById(page.id, {
+    const updatedPage = await this.pageRepo.findById(page.id, {
       includeSpace: true,
       includeContent: true,
       includeCreator: true,
       includeLastUpdatedBy: true,
       includeContributors: true,
     });
+    return collectionInvalidation
+      ? {
+          ...updatedPage,
+          titleRevision: collectionInvalidation.titleRevision,
+        }
+      : updatedPage;
   }
 
   async updatePageContent(
@@ -310,10 +441,12 @@ export class PageService {
       };
     }
 
-    const permissions = await this.pagePermissionRepo.getPagePermissionsPaginated(
-      pageAccess.id,
-      { limit: 100, query: undefined, adminView: false },
-    );
+    const permissions =
+      await this.pagePermissionRepo.getPagePermissionsPaginated(pageAccess.id, {
+        limit: 100,
+        query: undefined,
+        adminView: false,
+      });
 
     return {
       restricted: true,
@@ -398,9 +531,11 @@ export class PageService {
         'spaceId',
         'creatorId',
         'deletedAt',
+        'kind',
       ])
       .select((eb) => this.pageRepo.withHasChildren(eb))
       .where('deletedAt', 'is', null)
+      .where('kind', '!=', 'collection_record')
       .where('spaceId', '=', spaceId);
 
     if (pageId) {
@@ -462,7 +597,7 @@ export class PageService {
               ...p,
               canEdit: permission?.hasAnyRestriction
                 ? permission.canEdit
-                : spaceCanEdit ?? true,
+                : (spaceCanEdit ?? true),
             };
           });
 
@@ -517,11 +652,21 @@ export class PageService {
   }
 
   async movePageToSpace(rootPage: Page, spaceId: string, userId: string) {
+    if (rootPage.kind !== 'document') {
+      throw new BadRequestException(
+        'Collections and Collection records cannot move between spaces',
+      );
+    }
     let childPageIds: string[] = [];
 
     const allPages = await this.pageRepo.getPageAndDescendants(rootPage.id, {
       includeContent: false,
     });
+    if (allPages.some((page) => page.kind !== 'document')) {
+      throw new BadRequestException(
+        'Use Collection export/import before moving a structured subtree',
+      );
+    }
 
     // Filter to only accessible pages while maintaining tree integrity
     const accessiblePages = await this.filterAccessibleTreePages(
@@ -568,11 +713,7 @@ export class PageService {
 
       if (pageIdsToMove.length > 1) {
         // Update sub pages (all accessible pages except root)
-        await this.pageRepo.updatePages(
-          { spaceId },
-          childPageIds,
-          trx,
-        );
+        await this.pageRepo.updatePages({ spaceId }, childPageIds, trx);
       }
 
       if (pageIdsToMove.length > 0) {
@@ -605,9 +746,13 @@ export class PageService {
         );
 
         // Update watchers and remove those without access to new space
-        await this.watcherService.movePageWatchersToSpace(pageIdsToMove, spaceId, {
-          trx,
-        });
+        await this.watcherService.movePageWatchersToSpace(
+          pageIdsToMove,
+          spaceId,
+          {
+            trx,
+          },
+        );
 
         await this.aiQueue.add(QueueJob.PAGE_MOVED_TO_SPACE, {
           pageId: pageIdsToMove,
@@ -624,6 +769,11 @@ export class PageService {
     targetSpaceId: string | undefined,
     authUser: User,
   ) {
+    if (rootPage.kind !== 'document') {
+      throw new BadRequestException(
+        'Use Collection export/import to duplicate structured records',
+      );
+    }
     const spaceId = targetSpaceId || rootPage.spaceId;
     const isDuplicateInSameSpace =
       !targetSpaceId || targetSpaceId === rootPage.spaceId;
@@ -641,6 +791,11 @@ export class PageService {
     const allPages = await this.pageRepo.getPageAndDescendants(rootPage.id, {
       includeContent: true,
     });
+    if (allPages.some((page) => page.kind !== 'document')) {
+      throw new BadRequestException(
+        'Use Collection export/import to duplicate structured records',
+      );
+    }
 
     // Filter to only accessible pages while maintaining tree integrity
     const pages = await this.filterAccessibleTreePages(
@@ -845,6 +1000,11 @@ export class PageService {
   }
 
   async movePage(dto: MovePageDto, movedPage: Page) {
+    if (movedPage.kind === 'collection_record') {
+      throw new BadRequestException(
+        'Collection records cannot be moved outside their source Collection',
+      );
+    }
     // validate position value by attempting to generate a key
     try {
       generateJitteredKeyBetween(dto.position, null);
@@ -865,6 +1025,14 @@ export class PageService {
           parentPage.spaceId !== movedPage.spaceId
         ) {
           throw new NotFoundException('Parent page not found');
+        }
+        if (
+          parentPage.kind === 'collection_record' ||
+          (movedPage.kind === 'document' && parentPage.kind !== 'document')
+        ) {
+          throw new BadRequestException(
+            'Pages cannot be moved inside a Collection record structure',
+          );
         }
         parentPageId = parentPage.id;
       }
@@ -916,13 +1084,16 @@ export class PageService {
       .selectFrom('page_ancestors')
       .selectAll('page_ancestors')
       .select((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('pages as child')
-            .select(sql`1`.as('one'))
-            .whereRef('child.parentPageId', '=', 'page_ancestors.id')
-            .where('child.deletedAt', 'is', null),
-        ).as('hasChildren'),
+        eb
+          .exists(
+            eb
+              .selectFrom('pages as child')
+              .select(sql`1`.as('one'))
+              .whereRef('child.parentPageId', '=', 'page_ancestors.id')
+              .where('child.deletedAt', 'is', null)
+              .where('child.kind', '!=', 'collection_record'),
+          )
+          .as('hasChildren'),
       )
       .execute();
 
@@ -974,6 +1145,152 @@ export class PageService {
     return result;
   }
 
+  async restorePage(
+    page: Page,
+    userId: string,
+    workspaceId: string,
+  ): Promise<void> {
+    if (page.kind === 'document') {
+      await this.pageRepo.restorePage(page.id, workspaceId);
+      return;
+    }
+
+    const restored = await executeTx(this.db, async (trx) => {
+      if (page.kind === 'collection') {
+        const collection = await trx
+          .selectFrom('collections')
+          .select(['id', 'schemaRevision', 'archivedAt'])
+          .where('pageId', '=', page.id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!collection || !collection.archivedAt) {
+          throw new BadRequestException(
+            'Collection restore state is inconsistent',
+          );
+        }
+        await trx
+          .updateTable('collections')
+          .set({ archivedAt: null, updatedAt: new Date() })
+          .where('id', '=', collection.id)
+          .execute();
+        const restoredPages = await trx
+          .withRecursive('descendants', (db) =>
+            db
+              .selectFrom('pages')
+              .select('id')
+              .where('id', '=', page.id)
+              .unionAll((exp) =>
+                exp
+                  .selectFrom('pages as child')
+                  .innerJoin(
+                    'descendants as parent',
+                    'child.parentPageId',
+                    'parent.id',
+                  )
+                  .select('child.id'),
+              ),
+          )
+          .updateTable('pages')
+          .set({ deletedAt: null, deletedById: null, updatedAt: new Date() })
+          .where('id', 'in', (eb) => eb.selectFrom('descendants').select('id'))
+          .where('deletedAt', '=', collection.archivedAt)
+          .returning('id')
+          .execute();
+        await trx
+          .insertInto('collectionEvents')
+          .values({
+            collectionId: collection.id,
+            actorId: userId,
+            actorType: 'user',
+            operation: 'collection.restored',
+            baseRevision: collection.schemaRevision,
+            committedRevision: collection.schemaRevision,
+            beforeValue: { archivedAt: collection.archivedAt.toISOString() },
+            afterValue: { archivedAt: null },
+          })
+          .execute();
+        return {
+          collectionId: collection.id,
+          targetPageId: page.id,
+          recordPageId: undefined,
+          reason: 'collection.restored',
+          restoredPageIds: restoredPages.map((restoredPage) => restoredPage.id),
+        };
+      }
+
+      const record = await trx
+        .selectFrom('collectionRecords')
+        .select(['collectionId', 'pageId'])
+        .where('pageId', '=', page.id)
+        .forUpdate()
+        .executeTakeFirst();
+      const currentPage = await this.pageRepo.findById(page.id, {
+        trx,
+        withLock: true,
+      });
+      if (
+        !record ||
+        !currentPage ||
+        !currentPage.deletedAt ||
+        currentPage.kind !== 'collection_record'
+      ) {
+        throw new BadRequestException('Record restore state is inconsistent');
+      }
+      const collectionPage = await trx
+        .selectFrom('collections')
+        .select('pageId')
+        .where('id', '=', record.collectionId)
+        .where('archivedAt', 'is', null)
+        .executeTakeFirst();
+      if (!collectionPage) {
+        throw new BadRequestException(
+          'Restore the parent Collection before its records',
+        );
+      }
+      await trx
+        .updateTable('pages')
+        .set({ deletedAt: null, deletedById: null, updatedAt: new Date() })
+        .where('id', '=', page.id)
+        .execute();
+      await trx
+        .insertInto('collectionEvents')
+        .values({
+          collectionId: record.collectionId,
+          recordPageId: page.id,
+          actorId: userId,
+          actorType: 'user',
+          operation: 'record.restored',
+          beforeValue: { archivedAt: currentPage.deletedAt.toISOString() },
+          afterValue: { archivedAt: null },
+        })
+        .execute();
+      return {
+        collectionId: record.collectionId,
+        targetPageId: collectionPage.pageId,
+        recordPageId: page.id,
+        reason: 'record.restored',
+        restoredPageIds: [page.id],
+      };
+    });
+
+    this.eventEmitter.emit(EventName.PAGE_RESTORED, {
+      pageIds: restored.restoredPageIds,
+      workspaceId,
+    });
+    if (this.wsService) {
+      await this.wsService.emitPageScopedEvent(
+        page.spaceId,
+        restored.targetPageId,
+        {
+          operation: 'collectionInvalidated',
+          collectionId: restored.collectionId,
+          recordPageId: restored.recordPageId,
+          reason: restored.reason,
+        },
+      );
+    }
+  }
+
   async getDeletedSpacePages(
     spaceId: string,
     userId: string,
@@ -1000,23 +1317,19 @@ export class PageService {
   }
 
   async forceDelete(pageId: string, workspaceId: string): Promise<void> {
-    // Get all descendant IDs (including the page itself) using recursive CTE
-    const descendants = await this.db
-      .withRecursive('page_descendants', (db) =>
-        db
-          .selectFrom('pages')
-          .select(['id'])
-          .where('id', '=', pageId)
-          .unionAll((exp) =>
-            exp
-              .selectFrom('pages as p')
-              .select(['p.id'])
-              .innerJoin('page_descendants as pd', 'pd.id', 'p.parentPageId'),
-          ),
-      )
-      .selectFrom('page_descendants')
-      .selectAll()
-      .execute();
+    const rootPage = await this.pageRepo.findById(pageId);
+    if (rootPage && rootPage.kind !== 'document') {
+      throw new BadRequestException(
+        'Structured pages require an explicit Collection retention operation',
+      );
+    }
+
+    const descendants = await this.getPageSubtree(pageId);
+    if (descendants.some((page) => page.kind !== 'document')) {
+      throw new BadRequestException(
+        'Structured pages require an explicit Collection retention operation',
+      );
+    }
 
     const pageIds = descendants.map((d) => d.id);
 
@@ -1047,11 +1360,42 @@ export class PageService {
     }
   }
 
+  private async getPageSubtree(pageId: string) {
+    return this.db
+      .withRecursive('page_descendants', (db) =>
+        db
+          .selectFrom('pages')
+          .select(['id', 'kind'])
+          .where('id', '=', pageId)
+          .unionAll((exp) =>
+            exp
+              .selectFrom('pages as p')
+              .select(['p.id', 'p.kind'])
+              .innerJoin('page_descendants as pd', 'pd.id', 'p.parentPageId'),
+          ),
+      )
+      .selectFrom('page_descendants')
+      .selectAll()
+      .execute();
+  }
+
   async removePage(
     pageId: string,
     userId: string,
     workspaceId: string,
   ): Promise<void> {
+    const page = await this.pageRepo.findById(pageId);
+    if (page?.kind !== 'document') {
+      throw new BadRequestException(
+        'Use the Collection archive action for structured pages',
+      );
+    }
+    const subtree = await this.getPageSubtree(pageId);
+    if (subtree.some((descendant) => descendant.kind !== 'document')) {
+      throw new BadRequestException(
+        'Use Collection archive before deleting a document containing structured pages',
+      );
+    }
     await this.pageRepo.removePage(pageId, userId, workspaceId);
   }
 

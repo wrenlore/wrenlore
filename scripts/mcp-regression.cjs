@@ -121,9 +121,49 @@ async function main() {
     const rw = await connect(writable.token),
       ro = await connect(readonly.token),
       full = await connect(all.token);
-    assert.equal((await rw.listTools()).tools.length, 10);
+    const toolsWhileCollectionsDisabled = (await rw.listTools()).tools;
+    assert.equal(toolsWhileCollectionsDisabled.length, 10);
+    assert.equal(
+      toolsWhileCollectionsDisabled.some((candidate) =>
+        candidate.name.includes("collection"),
+      ),
+      false,
+    );
     assert.equal(
       (await ro.listTools()).tools.some((t) => t.name === "edit_page"),
+      false,
+    );
+    await http("/api/collections/setting/update", { enabled: true });
+    const toolsWithCollections = (await rw.listTools()).tools.map(
+      (candidate) => candidate.name,
+    );
+    assert.equal(toolsWithCollections.length, 14);
+    assert.deepEqual(
+      toolsWithCollections.filter((name) => name.includes("collection")),
+      [
+        "read_collection",
+        "query_collection",
+        "create_collection_record",
+        "set_collection_value",
+      ],
+    );
+    const readOnlyToolsWithCollections = (await ro.listTools()).tools.map(
+      (candidate) => candidate.name,
+    );
+    assert.equal(
+      readOnlyToolsWithCollections.includes("read_collection"),
+      true,
+    );
+    assert.equal(
+      readOnlyToolsWithCollections.includes("query_collection"),
+      true,
+    );
+    assert.equal(
+      readOnlyToolsWithCollections.includes("create_collection_record"),
+      false,
+    );
+    assert.equal(
+      readOnlyToolsWithCollections.includes("set_collection_value"),
       false,
     );
     const context = await tool(rw, "get_context");
@@ -443,14 +483,29 @@ async function main() {
       ),
     );
     await sql`insert into page_permissions(page_access_id,user_id,role) values(${restriction.id},${context.user.id},'reader')`;
-    const memberships = await sql`delete from space_members where space_id=${a.id} returning *`;
+    const memberships =
+      await sql`delete from space_members where space_id=${a.id} returning *`;
     try {
       // Explicit page access retains the same precedence as the human API.
-      assert.equal((await tool(rw, "read_page", { pageId: page.pageId })).id, page.pageId);
-      await tool(rw, "add_comment", { pageId: page.pageId, markdown: 'Denied', requestKey: key() }, /Forbidden|permission/i);
-      await tool(rw, "read_page", { pageId: long.pageId }, /not found|Forbidden|permission/i);
+      assert.equal(
+        (await tool(rw, "read_page", { pageId: page.pageId })).id,
+        page.pageId,
+      );
+      await tool(
+        rw,
+        "add_comment",
+        { pageId: page.pageId, markdown: "Denied", requestKey: key() },
+        /Forbidden|permission/i,
+      );
+      await tool(
+        rw,
+        "read_page",
+        { pageId: long.pageId },
+        /not found|Forbidden|permission/i,
+      );
     } finally {
-      if (memberships.length) await sql`insert into space_members ${sql(memberships)}`;
+      if (memberships.length)
+        await sql`insert into space_members ${sql(memberships)}`;
     }
     await sql`delete from page_access where id=${restriction.id}`;
     await sql`update api_keys set expires_at=now()-interval '1 minute' where id=${readonly.id}`;

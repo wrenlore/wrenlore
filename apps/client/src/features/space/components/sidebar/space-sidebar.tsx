@@ -15,6 +15,7 @@ import {
   IconSearch,
   IconSettings,
   IconTrash,
+  IconTablePlus,
 } from "@tabler/icons-react";
 import classes from "./space-sidebar.module.css";
 import React from "react";
@@ -39,6 +40,8 @@ import ExportModal from "@/components/common/export-modal";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom.ts";
 import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-toggle-sidebar.ts";
 import { searchSpotlight } from "@/features/search/constants";
+import { useCollectionFeatureStatus } from "@/features/collection/queries/collection-query";
+import { CreateCollectionModal } from "@/features/collection/components/create-collection-modal";
 
 export function SpaceSidebar() {
   const { t } = useTranslation();
@@ -46,11 +49,13 @@ export function SpaceSidebar() {
   const location = useLocation();
   const [opened, { open: openSettings, close: closeSettings }] =
     useDisclosure(false);
+  const [collectionOpened, collectionActions] = useDisclosure(false);
   const [mobileSidebarOpened] = useAtom(mobileSidebarAtom);
   const toggleMobileSidebar = useToggleSidebar(mobileSidebarAtom);
 
   const { spaceSlug } = useParams();
   const { data: space } = useGetSpaceBySlugQuery(spaceSlug);
+  const collectionStatus = useCollectionFeatureStatus();
 
   const spaceRules = space?.membership?.permissions;
   const spaceAbility = useSpaceAbility(spaceRules);
@@ -167,6 +172,23 @@ export function SpaceSidebar() {
               <Group gap="xs">
                 <SpaceMenu spaceId={space.id} onSpaceSettings={openSettings} />
 
+                {collectionStatus.data?.enabled && (
+                  <Tooltip
+                    label={t("Create Collection")}
+                    withArrow
+                    position="right"
+                  >
+                    <ActionIcon
+                      variant="default"
+                      size={18}
+                      onClick={collectionActions.open}
+                      aria-label={t("Create Collection")}
+                    >
+                      <IconTablePlus />
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+
                 <Tooltip label={t("Create page")} withArrow position="right">
                   <ActionIcon
                     variant="default"
@@ -184,6 +206,7 @@ export function SpaceSidebar() {
           <div className={classes.pages}>
             <SpaceTree
               spaceId={space.id}
+              showCollections={collectionStatus.data?.enabled === true}
               readOnly={spaceAbility.cannot(
                 SpaceCaslAction.Manage,
                 SpaceCaslSubject.Page,
@@ -197,6 +220,12 @@ export function SpaceSidebar() {
         opened={opened}
         onClose={closeSettings}
         spaceId={space?.slug}
+      />
+      <CreateCollectionModal
+        opened={collectionOpened}
+        onClose={collectionActions.close}
+        spaceId={space.id}
+        spaceSlug={space.slug}
       />
     </>
   );

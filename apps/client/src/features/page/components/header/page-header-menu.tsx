@@ -202,7 +202,7 @@ function PageActionMenu({ readOnly }: PageActionMenuProps) {
 
           <Menu.Divider />
 
-          {!readOnly && (
+          {!readOnly && page?.kind === "document" && (
             <Menu.Item
               leftSection={<IconArrowRight size={16} />}
               onClick={openMovePageModal}
@@ -225,7 +225,7 @@ function PageActionMenu({ readOnly }: PageActionMenuProps) {
             {t("Print PDF")}
           </Menu.Item>
 
-          {!readOnly && (
+          {!readOnly && page?.kind === "document" && (
             <>
               <Menu.Divider />
               <Menu.Item

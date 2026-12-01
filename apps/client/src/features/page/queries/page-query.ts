@@ -177,6 +177,14 @@ export function useRestorePageMutation() {
     onSuccess: async (restoredPage) => {
       notifications.show({ message: "Page restored successfully" });
 
+      // Collection records belong in their Collection table, not the page tree.
+      if (restoredPage.kind === "collection_record") {
+        await queryClient.invalidateQueries({
+          queryKey: ["trash-list", restoredPage.spaceId],
+        });
+        return;
+      }
+
       // Add the restored page back to the tree
       const treeApi = new SimpleTree<SpaceTreeNode>(treeData);
 
@@ -188,6 +196,7 @@ export function useRestorePageMutation() {
           slugId: restoredPage.slugId,
           name: restoredPage.title || "Untitled",
           icon: restoredPage.icon,
+          kind: restoredPage.kind,
           position: restoredPage.position,
           spaceId: restoredPage.spaceId,
           parentPageId: restoredPage.parentPageId,
@@ -254,8 +263,7 @@ export function useGetSidebarPagesQuery(
     enabled: !!data?.pageId || !!data?.spaceId,
     queryFn: ({ pageParam }) => getSidebarPages({ ...data, cursor: pageParam }),
     initialPageParam: undefined,
-    getNextPageParam: (lastPage) =>
-      lastPage.meta?.nextCursor ?? undefined,
+    getNextPageParam: (lastPage) => lastPage.meta?.nextCursor ?? undefined,
   });
 }
 
@@ -266,8 +274,7 @@ export function useGetRootSidebarPagesQuery(data: SidebarPagesParams) {
       return getSidebarPages({ spaceId: data.spaceId, cursor: pageParam });
     },
     initialPageParam: undefined,
-    getNextPageParam: (lastPage) =>
-      lastPage.meta?.nextCursor ?? undefined,
+    getNextPageParam: (lastPage) => lastPage.meta?.nextCursor ?? undefined,
   });
 }
 

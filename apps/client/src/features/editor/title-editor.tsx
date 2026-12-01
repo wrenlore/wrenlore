@@ -1,5 +1,5 @@
 import "@/features/editor/styles/index.css";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { Document } from "@tiptap/extension-document";
 import { Heading } from "@tiptap/extension-heading";
@@ -27,6 +27,9 @@ import localEmitter from "@/lib/local-emitter.ts";
 import { currentUserAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { searchSpotlight } from "@/features/search/constants.ts";
+import { useQueryClient } from "@tanstack/react-query";
+import { getPageById } from "@/features/page/services/page-service";
+import { getCollectionRecordInfo } from "@/features/collection/services/collection-service";
 
 export interface TitleEditorProps {
   pageId: string;
@@ -34,6 +37,7 @@ export interface TitleEditorProps {
   title: string;
   spaceSlug: string;
   editable: boolean;
+  expectedTitleRevision?: number;
 }
 
 export function TitleEditor({
@@ -42,11 +46,18 @@ export function TitleEditor({
   title,
   spaceSlug,
   editable,
+  expectedTitleRevision,
 }: TitleEditorProps) {
   const { t } = useTranslation();
   const { mutateAsync: updateTitlePageMutationAsync } =
     useUpdateTitlePageMutation();
   const pageEditor = useAtomValue(pageEditorAtom);
+  const queryClient = useQueryClient();
+  const titleRevision = useRef(expectedTitleRevision);
+  const latestServerRevision = useRef(expectedTitleRevision);
+  const latestServerTitle = useRef(title);
+  const previousServerTitle = useRef(title);
+  const previousPageId = useRef(pageId);
   const [, setTitleEditor] = useAtom(titleEditorAtom);
   const emit = useQueryEmit();
   const navigate = useNavigate();
@@ -104,6 +115,26 @@ export function TitleEditor({
   });
 
   useEffect(() => {
+    const pageChanged = previousPageId.current !== pageId;
+    const wasClean =
+      !titleEditor || titleEditor.getText() === previousServerTitle.current;
+
+    latestServerTitle.current = title;
+    latestServerRevision.current = expectedTitleRevision;
+
+    if (pageChanged || wasClean) {
+      titleRevision.current = expectedTitleRevision;
+      if (titleEditor && titleEditor.getText() !== title) {
+        titleEditor.commands.setContent(title);
+      }
+    }
+
+    previousServerTitle.current = title;
+    previousPageId.current = pageId;
+    if (pageChanged) setActivePageId(pageId);
+  }, [expectedTitleRevision, pageId, title, titleEditor]);
+
+  useEffect(() => {
     const anchorId = window.location.hash
       ? window.location.hash.substring(1)
       : undefined;
@@ -124,36 +155,75 @@ export function TitleEditor({
     updateTitlePageMutationAsync({
       pageId: pageId,
       title: titleEditor.getText(),
-    }).then((page) => {
-      const event: UpdateEvent = {
-        operation: "updateOne",
-        spaceId: page.spaceId,
-        entity: ["pages"],
-        id: page.id,
-        payload: {
-          title: page.title,
-          slugId: page.slugId,
-          parentPageId: page.parentPageId,
-          icon: page.icon,
-        },
-      };
+      ...(titleRevision.current !== undefined
+        ? { expectedTitleRevision: titleRevision.current }
+        : {}),
+    })
+      .then((page) => {
+        if (page.titleRevision !== undefined) {
+          titleRevision.current = page.titleRevision;
+          latestServerRevision.current = page.titleRevision;
+        }
+        latestServerTitle.current = page.title ?? "";
+        previousServerTitle.current = page.title ?? "";
+        const event: UpdateEvent = {
+          operation: "updateOne",
+          spaceId: page.spaceId,
+          entity: ["pages"],
+          id: page.id,
+          payload: {
+            title: page.title,
+            slugId: page.slugId,
+            parentPageId: page.parentPageId,
+            icon: page.icon,
+          },
+        };
 
-      if (page.title !== titleEditor.getText()) return;
+        if (page.title !== titleEditor.getText()) return;
 
-      updatePageData(page);
+        updatePageData(page);
 
-      localEmitter.emit("message", event);
-      emit(event);
-    });
-  }, [pageId, title, titleEditor]);
+        localEmitter.emit("message", event);
+        emit(event);
+      })
+      .catch(async () => {
+        try {
+          const [latestPage, latestRecord] = await Promise.all([
+            getPageById({ pageId }),
+            titleRevision.current !== undefined
+              ? getCollectionRecordInfo(pageId)
+              : Promise.resolve(undefined),
+          ]);
+          if (previousPageId.current !== pageId) return;
+          const latestTitle = latestPage.title ?? "";
+          latestServerTitle.current = latestTitle;
+          previousServerTitle.current = latestTitle;
+          if (latestRecord) {
+            latestServerRevision.current = latestRecord.record.titleRevision;
+          } else if (latestPage.titleRevision !== undefined) {
+            latestServerRevision.current = latestPage.titleRevision;
+          }
+          titleRevision.current = latestServerRevision.current;
+          if (titleEditor.getText() !== latestTitle) {
+            titleEditor.commands.setContent(latestTitle);
+          }
+          updatePageData(latestPage);
+        } catch {
+          if (previousPageId.current !== pageId) return;
+          titleRevision.current = latestServerRevision.current;
+          if (titleEditor.getText() !== latestServerTitle.current) {
+            titleEditor.commands.setContent(latestServerTitle.current);
+          }
+        } finally {
+          void queryClient.invalidateQueries({ queryKey: ["pages", pageId] });
+          void queryClient.invalidateQueries({
+            queryKey: ["collection-record", pageId],
+          });
+        }
+      });
+  }, [activePageId, pageId, title, titleEditor]);
 
   const debounceUpdate = useDebouncedCallback(saveTitle, 500);
-
-  useEffect(() => {
-    if (titleEditor && title !== titleEditor.getText()) {
-      titleEditor.commands.setContent(title);
-    }
-  }, [pageId, title, titleEditor]);
 
   useEffect(() => {
     setTimeout(() => {

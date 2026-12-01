@@ -13,6 +13,9 @@ import { IconAlertTriangle, IconFileOff } from "@tabler/icons-react";
 import { Button } from "@mantine/core";
 import { Link } from "react-router";
 import { ErrorBoundary } from "react-error-boundary";
+import { CollectionPage } from "@/features/collection/components/collection-page";
+import { useCollectionRecord } from "@/features/collection/queries/collection-query";
+import { RecordProperties } from "@/features/collection/components/record-properties";
 const MemoizedFullEditor = React.memo(FullEditor);
 const MemoizedPageHeader = React.memo(PageHeader);
 const MemoizedHistoryModal = React.memo(HistoryModal);
@@ -29,7 +32,12 @@ export default function Page() {
           icon={IconAlertTriangle}
           title={t("Failed to load page. An error occurred.")}
           action={
-            <Button variant="default" size="sm" mt="xs" onClick={resetErrorBoundary}>
+            <Button
+              variant="default"
+              size="sm"
+              mt="xs"
+              onClick={resetErrorBoundary}
+            >
               {t("Try again")}
             </Button>
           }
@@ -51,6 +59,9 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
     error,
   } = usePageQuery({ pageId: extractPageSlugId(pageSlug) });
   const { data: space } = useGetSpaceBySlugQuery(page?.space?.slug);
+  const { data: collectionRecord } = useCollectionRecord(
+    page?.kind === "collection_record" ? page.id : undefined,
+  );
 
   const canEdit = page?.permissions?.canEdit ?? false;
 
@@ -68,7 +79,13 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
             "This page may have been deleted, moved, or you may not have access.",
           )}
           action={
-            <Button component={Link} to="/home" variant="default" size="sm" mt="xs">
+            <Button
+              component={Link}
+              to="/home"
+              variant="default"
+              size="sm"
+              mt="xs"
+            >
               {t("Go to homepage")}
             </Button>
           }
@@ -76,10 +93,7 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
       );
     }
     return (
-      <EmptyState
-        icon={IconFileOff}
-        title={t("Error fetching page data.")}
-      />
+      <EmptyState icon={IconFileOff} title={t("Error fetching page data.")} />
     );
   }
 
@@ -96,16 +110,27 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
 
         <MemoizedPageHeader readOnly={!canEdit} />
 
-        <MemoizedFullEditor
-          key={page.id}
-          pageId={page.id}
-          title={page.title}
-          content={page.content}
-          slugId={page.slugId}
-          spaceSlug={page?.space?.slug}
-          editable={canEdit}
-        />
-        <MemoizedHistoryModal pageId={page.id} />
+        {page.kind === "collection" ? (
+          <CollectionPage page={page} />
+        ) : (
+          <>
+            {page.kind === "collection_record" && (
+              <RecordProperties page={page} />
+            )}
+            <MemoizedFullEditor
+              key={page.id}
+              pageId={page.id}
+              title={page.title}
+              content={page.content}
+              slugId={page.slugId}
+              spaceSlug={page?.space?.slug}
+              editable={canEdit}
+              expectedTitleRevision={collectionRecord?.record.titleRevision}
+              requireTitleRevision={page.kind === "collection_record"}
+            />
+            <MemoizedHistoryModal pageId={page.id} />
+          </>
+        )}
       </div>
     )
   );

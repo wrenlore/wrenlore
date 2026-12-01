@@ -102,3 +102,19 @@ existing Compose definitions and reproduced installer failures. The tests use
 synthetic credentials and simulated Docker resources alongside the real Compose
 parser. No proprietary Docmost material or post-fork upstream implementation was
 used; the AGPL-3.0 boundary and clean-cut policy are unchanged.
+
+## Collections v0.2.0
+
+The Collection schema, query contract, Table interface, structured history,
+interchange formats, MCP operations and regression fixtures are original
+WrenLore work. They were derived from WrenLore product requirements, public
+standards and documentation, clean-room observation of public product behaviour,
+and first-principles analysis of the existing WrenLore permission, page, search
+and collaboration boundaries.
+
+No proprietary Docmost Enterprise Edition source, tests, documentation, assets or
+implementation details were supplied to the implementation session or included in
+the release. No post-foundation upstream Docmost commit was cherry-picked, merged,
+ported, translated or adapted. Synthetic data was used for browser, migration,
+concurrency and 10,000-record validation. The feature retains WrenLore's AGPL-3.0
+licensing and documented clean-cut policy.

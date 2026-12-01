@@ -7,6 +7,7 @@ import { CommentModule } from '../comment/comment.module';
 import { CollaborationModule } from '../../collaboration/collaboration.module';
 import { AgentOperationsService } from './agent-operations.service';
 import { AgentApiController, McpController } from './mcp.controller';
+import { CollectionModule } from '../collection/collection.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { AgentApiController, McpController } from './mcp.controller';
     SearchModule,
     CommentModule,
     CollaborationModule,
+    CollectionModule,
   ],
   controllers: [AgentTokenController, McpController, AgentApiController],
   providers: [AgentOperationsService],

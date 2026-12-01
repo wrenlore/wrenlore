@@ -3,6 +3,7 @@ export type SpaceTreeNode = {
   slugId: string;
   name: string;
   icon?: string;
+  kind?: "document" | "collection" | "collection_record";
   position: string;
   spaceId: string;
   parentPageId: string;

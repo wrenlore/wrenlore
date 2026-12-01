@@ -2,6 +2,7 @@ import { ISpace } from "@/features/space/types/space.types.ts";
 
 export interface IPage {
   id: string;
+  kind: "document" | "collection" | "collection_record";
   slugId: string;
   title: string;
   content: string;
@@ -18,6 +19,7 @@ export interface IPage {
   deletedAt: Date;
   position: string;
   hasChildren: boolean;
+  titleRevision?: number;
   canEdit?: boolean;
   creator: ICreator;
   lastUpdatedBy: ILastUpdatedBy;
@@ -78,6 +80,7 @@ export interface IPageInput {
   coverPhoto: string;
   position: string;
   isLocked: boolean;
+  expectedTitleRevision?: number;
 }
 
 export interface IExportPageParams {

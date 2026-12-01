@@ -18,6 +18,7 @@ WrenLore is a collaborative wiki for teams that want clean human editing, privat
 | Capability | What it means in practice |
 |---|---|
 | **A proper team wiki** | Structured pages, spaces, comments, page permissions, public sharing and version history in a focused web interface. |
+| **Structured Collections** | Page-backed records, typed properties, filtered/grouped Table views, summaries, history and revision-safe human or agent writes. |
 | **Scoped MCP access** | Agents search, read, create and revision-safely edit knowledge through user-owned tokens with read/write, space and expiry controls. |
 | **Attribution that survives automation** | Supported agent actions are recorded as **User, via Agent**, rather than disappearing behind a generic integration account. |
 | **Grounded AI workflows** | Permission-aware retrieval, provider/model administration and AI-assisted editing keep answers attached to the team's real source material. |
@@ -112,6 +113,7 @@ Docker is the preferred deployment and deployment-like verification path. WrenLo
 
 - [Deployment runbook](README-deploy.md)
 - [MCP setup and semantics](docs/MCP.md)
+- [Collections user guide](docs/user-guide/collections.md)
 - [Page-history user guide](docs/user-guide/page-history.md)
 - [Entra ID SAML setup](docs/SAML_ENTRA_SETUP.md)
 - [Contributing](CONTRIBUTING.md)

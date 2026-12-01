@@ -231,6 +231,127 @@ export interface Comments {
   workspaceId: string;
 }
 
+export interface CollectionEvents {
+  actorId: string | null;
+  actorType: string;
+  afterValue: Json | null;
+  agentName: string | null;
+  baseRevision: Int8 | null;
+  beforeValue: Json | null;
+  collectionId: string;
+  committedRevision: Int8 | null;
+  createdAt: Generated<Timestamp>;
+  id: Generated<string>;
+  operation: string;
+  propertyId: string | null;
+  recordPageId: string | null;
+  requestKey: string | null;
+  viewId: string | null;
+}
+
+export interface CollectionImportStages {
+  collectionId: string | null;
+  committedAt: Timestamp | null;
+  createdAt: Generated<Timestamp>;
+  createdById: string | null;
+  expectedSchemaRevision: Int8;
+  id: Generated<string>;
+  preview: Json;
+  sourcePayload: Json;
+  sourceType: string;
+  status: Generated<string>;
+}
+
+export interface CollectionProperties {
+  archivedAt: Timestamp | null;
+  collectionId: string;
+  config: Generated<Json>;
+  createdAt: Generated<Timestamp>;
+  createdById: string | null;
+  id: Generated<string>;
+  name: string;
+  position: string;
+  revision: Generated<Int8>;
+  type: string;
+  updatedAt: Generated<Timestamp>;
+  updatedById: string | null;
+}
+
+export interface CollectionPropertyOptions {
+  archivedAt: Timestamp | null;
+  color: Generated<string>;
+  createdAt: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  position: string;
+  propertyId: string;
+  revision: Generated<Int8>;
+  statusGroup: string | null;
+  updatedAt: Generated<Timestamp>;
+}
+
+export interface CollectionRecords {
+  collectionId: string;
+  createdAt: Generated<Timestamp>;
+  createdById: string | null;
+  pageId: string;
+  position: string;
+  titleRevision: Generated<Int8>;
+  updatedAt: Generated<Timestamp>;
+}
+
+export interface Collections {
+  archivedAt: Timestamp | null;
+  createdAt: Generated<Timestamp>;
+  createdById: string | null;
+  id: Generated<string>;
+  pageId: string;
+  schemaRevision: Generated<Int8>;
+  spaceId: string;
+  updatedAt: Generated<Timestamp>;
+  workspaceId: string;
+}
+
+export interface CollectionValues {
+  agentName: string | null;
+  collectionId: string;
+  createdAt: Generated<Timestamp>;
+  dateValue: Timestamp | null;
+  id: Generated<string>;
+  isSet: boolean;
+  numberValue: string | null;
+  optionId: string | null;
+  personUserId: string | null;
+  propertyId: string;
+  recordPageId: string;
+  revision: Int8;
+  textValue: string | null;
+  updatedAt: Generated<Timestamp>;
+  updatedById: string | null;
+  valueType: string;
+}
+
+export interface CollectionViews {
+  archivedAt: Timestamp | null;
+  collectionId: string;
+  columnConfig: Generated<Json>;
+  createdAt: Generated<Timestamp>;
+  createdById: string | null;
+  definitionVersion: Generated<number>;
+  filterAst: Generated<Json>;
+  groupPropertyId: string | null;
+  id: Generated<string>;
+  layout: Generated<string>;
+  layoutConfig: Generated<Json>;
+  name: string;
+  position: string;
+  revision: Generated<Int8>;
+  sortAst: Generated<Json>;
+  updatedAt: Generated<Timestamp>;
+  updatedById: string | null;
+  visibleColumns: Generated<Json>;
+}
+
 export interface FileTasks {
   createdAt: Generated<Timestamp>;
   creatorId: string | null;
@@ -304,6 +425,7 @@ export interface PageHistory {
 }
 
 export interface Pages {
+  collectionSearchText: string | null;
   content: Json | null;
   contributorIds: Generated<string[] | null>;
   coverPhoto: string | null;
@@ -314,6 +436,7 @@ export interface Pages {
   icon: string | null;
   id: Generated<string>;
   isLocked: Generated<boolean>;
+  kind: Generated<string>;
   lastUpdatedById: string | null;
   parentPageId: string | null;
   position: string | null;
@@ -533,6 +656,14 @@ export interface DB {
   backlinks: Backlinks;
   billing: Billing;
   comments: Comments;
+  collectionEvents: CollectionEvents;
+  collectionImportStages: CollectionImportStages;
+  collectionProperties: CollectionProperties;
+  collectionPropertyOptions: CollectionPropertyOptions;
+  collectionRecords: CollectionRecords;
+  collections: Collections;
+  collectionValues: CollectionValues;
+  collectionViews: CollectionViews;
   fileTasks: FileTasks;
   groups: Groups;
   groupUsers: GroupUsers;

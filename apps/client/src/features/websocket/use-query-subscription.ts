@@ -26,15 +26,35 @@ export const useQuerySubscription = () => {
       let queryKeyId = null;
 
       switch (data.operation) {
+        case "collectionInvalidated":
+          queryClient.invalidateQueries({
+            queryKey: ["collection-rows", data.collectionId],
+          });
+          queryClient.invalidateQueries({
+            queryKey: ["collection-record"],
+          });
+          queryClient.invalidateQueries({
+            predicate: (query) => query.queryKey[0] === "collection",
+          });
+          if (data.recordPageId) {
+            queryClient.invalidateQueries({
+              predicate: (query) =>
+                query.queryKey[0] === "pages" &&
+                (query.queryKey[1] === data.recordPageId ||
+                  (query.state.data as IPage | undefined)?.id ===
+                    data.recordPageId),
+            });
+          }
+          break;
         case "invalidate":
           queryClient.invalidateQueries({
             queryKey: [...data.entity, data.id].filter(Boolean),
           });
           break;
         case "commentCreated": {
-          const createCache = queryClient.getQueryData(
-            RQ_KEY(data.pageId),
-          ) as InfiniteData<IPagination<IComment>> | undefined;
+          const createCache = queryClient.getQueryData(RQ_KEY(data.pageId)) as
+            | InfiniteData<IPagination<IComment>>
+            | undefined;
 
           if (createCache && createCache.pages.length > 0) {
             const alreadyExists = createCache.pages.some((page) =>
@@ -56,9 +76,9 @@ export const useQuerySubscription = () => {
         }
         case "commentUpdated":
         case "commentResolved": {
-          const updateCache = queryClient.getQueryData(
-            RQ_KEY(data.pageId),
-          ) as InfiniteData<IPagination<IComment>> | undefined;
+          const updateCache = queryClient.getQueryData(RQ_KEY(data.pageId)) as
+            | InfiniteData<IPagination<IComment>>
+            | undefined;
 
           if (updateCache) {
             queryClient.setQueryData(RQ_KEY(data.pageId), {
@@ -74,9 +94,9 @@ export const useQuerySubscription = () => {
           break;
         }
         case "commentDeleted": {
-          const deleteCache = queryClient.getQueryData(
-            RQ_KEY(data.pageId),
-          ) as InfiniteData<IPagination<IComment>> | undefined;
+          const deleteCache = queryClient.getQueryData(RQ_KEY(data.pageId)) as
+            | InfiniteData<IPagination<IComment>>
+            | undefined;
 
           if (deleteCache) {
             queryClient.setQueryData(RQ_KEY(data.pageId), {

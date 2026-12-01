@@ -27,6 +27,7 @@ import { PostgresJSDialect } from 'kysely-postgres-js';
 import * as postgres from 'postgres';
 import { normalizePostgresUrl } from '../common/helpers';
 import { InstanceSettingRepo } from './repos/instance-setting/instance-setting.repo';
+import { CollectionRepo } from './repos/collection/collection.repo';
 
 @Global()
 @Module({
@@ -44,7 +45,7 @@ import { InstanceSettingRepo } from './repos/instance-setting/instance-setting.r
               types: {
                 bigint: {
                   to: 20,
-                  from: [20, 1700],
+                  from: [20],
                   serialize: (value: number) => value.toString(),
                   parse: (value: string) => Number.parseInt(value),
                 },
@@ -84,6 +85,7 @@ import { InstanceSettingRepo } from './repos/instance-setting/instance-setting.r
     NotificationRepo,
     WatcherRepo,
     InstanceSettingRepo,
+    CollectionRepo,
     PageListener,
   ],
   exports: [
@@ -105,6 +107,7 @@ import { InstanceSettingRepo } from './repos/instance-setting/instance-setting.r
     NotificationRepo,
     WatcherRepo,
     InstanceSettingRepo,
+    CollectionRepo,
   ],
 })
 export class DatabaseModule implements OnApplicationBootstrap {

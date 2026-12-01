@@ -38,6 +38,7 @@ export class PageRepo {
     'spaceId',
     'workspaceId',
     'isLocked',
+    'kind',
     'createdAt',
     'updatedAt',
     'deletedAt',
@@ -424,6 +425,7 @@ export class PageRepo {
       )
       .whereRef('child.parentPageId', '=', 'pages.id')
       .where('child.deletedAt', 'is', null)
+      .where('child.kind', '!=', 'collection_record')
       .limit(1)
       .as('hasChildren');
   }
@@ -445,6 +447,7 @@ export class PageRepo {
             'parentPageId',
             'spaceId',
             'workspaceId',
+            'kind',
             'createdAt',
             'updatedAt',
           ])
@@ -463,6 +466,7 @@ export class PageRepo {
                 'p.parentPageId',
                 'p.spaceId',
                 'p.workspaceId',
+                'p.kind',
                 'p.createdAt',
                 'p.updatedAt',
               ])

@@ -45,7 +45,12 @@ export class WsService {
       return;
     }
 
-    await this.broadcastToAuthorizedUsers(room, client.data.userId, pageId, data);
+    await this.broadcastToAuthorizedUsers(
+      room,
+      client.data.userId,
+      pageId,
+      data,
+    );
   }
 
   async invalidateSpaceRestrictionCache(spaceId: string): Promise<void> {
@@ -75,6 +80,14 @@ export class WsService {
     }
 
     await this.broadcastToAuthorizedUsers(room, null, pageId, data);
+  }
+
+  async emitPageScopedEvent(
+    spaceId: string,
+    pageId: string,
+    data: unknown,
+  ): Promise<void> {
+    return this.emitCommentEvent(spaceId, pageId, data);
   }
 
   async emitToUsers(userIds: string[], data: any): Promise<void> {

@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.2.0 - 2026-12-01
+
+### Collections
+- Add page-backed Collections with typed Text, Number, Select, Status, Date and single-Person properties, structured revision checks and a focused Table surface.
+- Add direct column resizing and reordering, three-state header sorting, filtered and grouped views, per-column and per-group summaries, locale-formatted numbers and virtualized rendering for large result sets.
+- Add previewed CSV import with an explicit loss report, round-trippable canonical archives, structured history and permission-filtered search projection.
+
+### Agent and access contracts
+- Expose Collection inspection, permission-aware queries and revision-safe structured writes through scoped MCP connections. UI, API, MCP and export use the same authorized result contract.
+- Apply authorization before filtering, sorting, grouping, pagination and aggregation. A saved view is a presentation rule, never a permission boundary.
+- Keep ordinary WrenLore pages as the record identity while storing typed scalar values and their revisions outside collaborative document content.
+
+### Public demo and validation
+- Include the opt-in public demo mode introduced after v0.1.13. It shows shared demo credentials, disables recovery/social-login distractions and rejects uploads without changing normal deployments.
+- The release candidate passed 311 server tests, production client/server builds, migration rollback/reapply, a real PostgreSQL vertical at 10,004 records, and desktop, narrow-screen and touch Chromium acceptance at 10,003 records.
+
+### Upgrade notes
+- Startup applies additive Collection tables and indexes. Existing pages, files and deployment volumes remain in place; back up first and do not remove volumes.
+- Collections starts disabled on existing workspaces. A workspace owner can enable it under **Settings → General**, then create a Collection from the space sidebar.
+- Table is the deliberate first layout. Relations, formulas, rollups, forms, automations, extra layouts and offline sync are not part of this release.
+- WrenLore remains Docmost-derived AGPL-3.0 software. Collections is original WrenLore work under the documented clean-cut provenance policy.
+
 ## v0.1.13 - 2026-11-25
 
 ### Frictionless self-hosting
