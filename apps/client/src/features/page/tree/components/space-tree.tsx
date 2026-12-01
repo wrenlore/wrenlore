@@ -74,11 +74,31 @@ import { duplicatePage } from "../../services/page-service.ts";
 interface SpaceTreeProps {
   spaceId: string;
   readOnly: boolean;
+  showCollections: boolean;
 }
 
 const openTreeNodesAtom = atom<OpenMap>({});
 
-export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
+function visibleTree(
+  nodes: SpaceTreeNode[],
+  showCollections: boolean,
+): SpaceTreeNode[] {
+  if (showCollections) return nodes;
+  return nodes
+    .filter(
+      (node) => node.kind !== "collection" && node.kind !== "collection_record",
+    )
+    .map((node) => ({
+      ...node,
+      children: visibleTree(node.children ?? [], false),
+    }));
+}
+
+export default function SpaceTree({
+  spaceId,
+  readOnly,
+  showCollections,
+}: SpaceTreeProps) {
   const { t } = useTranslation();
   const { pageSlug } = useParams();
   const { data, setData, controllers } =
@@ -229,7 +249,10 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
     };
   }, [setTreeApi]);
 
-  const filteredData = data.filter((node) => node?.spaceId === spaceId);
+  const filteredData = visibleTree(
+    data.filter((node) => node?.spaceId === spaceId),
+    showCollections,
+  );
 
   return (
     <div ref={mergedRef} className={classes.treeContainer}>

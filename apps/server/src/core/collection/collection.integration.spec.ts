@@ -1075,6 +1075,29 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
     expect(missingRecordSlugPreview.valid).toBe(false);
 
+    const invalidSelectGroupCanonical = structuredClone(canonical) as any;
+    const invalidSelectProperty =
+      invalidSelectGroupCanonical.collection.properties.find(
+        (property: any) => property.id === priority.id,
+      );
+    invalidSelectProperty.options[0].statusGroup = 'in_progress';
+    const invalidSelectGroupPreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: invalidSelectGroupCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(invalidSelectGroupPreview.valid).toBe(false);
+    expect(invalidSelectGroupPreview.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining('cannot have a status group'),
+        }),
+      ]),
+    );
+
     await db
       .updateTable('users')
       .set({ deactivatedAt: new Date() })

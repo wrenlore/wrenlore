@@ -368,6 +368,120 @@ describe('PageService page permissions', () => {
     expect(pageRepo.updatePage).not.toHaveBeenCalled();
   });
 
+  it('rejects generic edits to an archived Collection record', async () => {
+    const current = {
+      ...page,
+      kind: 'collection_record',
+      parentPageId: 'collection-page-id',
+      title: 'Archived title',
+      deletedAt: new Date('2026-12-01T10:00:00Z'),
+      contributorIds: [],
+    } as any;
+    const recordSelect = {
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      forUpdate: jest.fn().mockReturnThis(),
+      executeTakeFirst: jest.fn().mockResolvedValue({
+        collectionId: 'collection-id',
+        titleRevision: '5',
+      }),
+    };
+    const trx = { selectFrom: jest.fn().mockReturnValue(recordSelect) };
+    const db = {
+      transaction: jest.fn().mockReturnValue({
+        execute: jest.fn((callback) => callback(trx)),
+      }),
+    };
+    const pageRepo = {
+      findById: jest.fn().mockResolvedValue(current),
+      updatePage: jest.fn(),
+    };
+    const service = new PageService(
+      pageRepo as any,
+      {} as any,
+      {} as any,
+      db as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+
+    await expect(
+      service.update(
+        current,
+        {
+          pageId: current.id,
+          title: 'Archived records cannot change',
+          expectedTitleRevision: 5,
+        },
+        authUser,
+      ),
+    ).rejects.toThrow('Collection record not found');
+    expect(pageRepo.updatePage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'move',
+      (service: PageService, root: any) =>
+        service.movePageToSpace(root, 'target-space-id', authUser.id),
+    ],
+    [
+      'duplicate',
+      (service: PageService, root: any) =>
+        service.duplicatePage(root, undefined, authUser),
+    ],
+  ])(
+    'rejects %s for a document subtree containing a Collection',
+    async (_operation, invoke) => {
+      const root = {
+        ...page,
+        kind: 'document',
+        position: 'a0',
+      } as any;
+      const pageRepo = {
+        getPageAndDescendants: jest.fn().mockResolvedValue([
+          root,
+          {
+            ...page,
+            id: 'collection-page-id',
+            parentPageId: root.id,
+            kind: 'collection',
+          },
+        ]),
+        updatePage: jest.fn(),
+        updatePages: jest.fn(),
+      };
+      const service = new PageService(
+        pageRepo as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+      );
+
+      await expect(invoke(service, root)).rejects.toThrow(
+        /Collection export\/import/,
+      );
+      expect(pageRepo.updatePage).not.toHaveBeenCalled();
+      expect(pageRepo.updatePages).not.toHaveBeenCalled();
+    },
+  );
+
   it('restores a Collection page and its structured lifecycle atomically', async () => {
     const deletedAt = new Date('2026-12-01T10:00:00Z');
     const collectionPage = {

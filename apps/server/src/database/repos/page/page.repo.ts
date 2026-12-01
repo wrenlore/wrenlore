@@ -447,6 +447,7 @@ export class PageRepo {
             'parentPageId',
             'spaceId',
             'workspaceId',
+            'kind',
             'createdAt',
             'updatedAt',
           ])
@@ -465,6 +466,7 @@ export class PageRepo {
                 'p.parentPageId',
                 'p.spaceId',
                 'p.workspaceId',
+                'p.kind',
                 'p.createdAt',
                 'p.updatedAt',
               ])

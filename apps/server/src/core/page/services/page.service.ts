@@ -258,6 +258,9 @@ export class PageService {
         trx,
       });
       if (!current) throw new NotFoundException('Page not found');
+      if (current.kind === 'collection_record' && current.deletedAt) {
+        throw new NotFoundException('Collection record not found');
+      }
       const recordTitleChanged =
         current.kind === 'collection_record' &&
         updatePageDto.title !== undefined &&
@@ -649,6 +652,11 @@ export class PageService {
     const allPages = await this.pageRepo.getPageAndDescendants(rootPage.id, {
       includeContent: false,
     });
+    if (allPages.some((page) => page.kind !== 'document')) {
+      throw new BadRequestException(
+        'Use Collection export/import before moving a structured subtree',
+      );
+    }
 
     // Filter to only accessible pages while maintaining tree integrity
     const accessiblePages = await this.filterAccessibleTreePages(
@@ -773,6 +781,11 @@ export class PageService {
     const allPages = await this.pageRepo.getPageAndDescendants(rootPage.id, {
       includeContent: true,
     });
+    if (allPages.some((page) => page.kind !== 'document')) {
+      throw new BadRequestException(
+        'Use Collection export/import to duplicate structured records',
+      );
+    }
 
     // Filter to only accessible pages while maintaining tree integrity
     const pages = await this.filterAccessibleTreePages(

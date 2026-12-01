@@ -2386,6 +2386,15 @@ export class CollectionService {
             `Status option ${option?.id ?? '(unknown)'} has no valid group.`,
           );
         }
+        if (
+          property.type === 'select' &&
+          option?.statusGroup !== null &&
+          option?.statusGroup !== undefined
+        ) {
+          error(
+            `Select option ${option?.id ?? '(unknown)'} cannot have a status group.`,
+          );
+        }
       }
     }
 
