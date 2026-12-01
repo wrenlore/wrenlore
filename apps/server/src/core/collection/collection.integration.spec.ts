@@ -346,6 +346,69 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       owner,
     );
     expect(reset.revision).toBe(4);
+
+    let rolledBackAgentPageId: string | undefined;
+    await expect(
+      db.transaction().execute(async (trx) => {
+        const created = await service.createRecord(
+          {
+            collectionId: collection.id,
+            expectedSchemaRevision: 9,
+            title: 'Must roll back',
+          },
+          owner,
+          {
+            trx,
+            actorType: 'agent',
+            agentName: 'Collections verifier',
+            requestKey: 'agent-rollback-create',
+          },
+        );
+        rolledBackAgentPageId = created.page.id;
+        throw new Error('agent rollback');
+      }),
+    ).rejects.toThrow('agent rollback');
+    expect(rolledBackAgentPageId).toBeDefined();
+    expect(
+      await db
+        .selectFrom('pages')
+        .select('id')
+        .where('id', '=', rolledBackAgentPageId!)
+        .executeTakeFirst(),
+    ).toBeUndefined();
+
+    const agentSet = await db.transaction().execute((trx) =>
+      service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: first.page.id,
+          propertyId: estimate.id,
+          expectedRevision: 4,
+          value: '15.00',
+        },
+        owner,
+        {
+          trx,
+          actorType: 'agent',
+          agentName: 'Collections verifier',
+          requestKey: 'agent-set-estimate',
+        },
+      ),
+    );
+    expect(agentSet).toMatchObject({ value: '15.00', revision: 5 });
+    const agentEvent = await db
+      .selectFrom('collectionEvents')
+      .select(['actorType', 'agentName', 'requestKey'])
+      .where('recordPageId', '=', first.page.id)
+      .where('propertyId', '=', estimate.id)
+      .where('committedRevision', '=', 5)
+      .executeTakeFirstOrThrow();
+    expect(agentEvent).toEqual({
+      actorType: 'agent',
+      agentName: 'Collections verifier',
+      requestKey: 'agent-set-estimate',
+    });
+
     await expect(
       service.setValue(
         {
@@ -687,6 +750,40 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       },
     });
     expect(canonical.collection.records).toHaveLength(4);
+    const invalidCanonical = structuredClone(canonical) as any;
+    const invalidNumberValue = invalidCanonical.collection.records
+      .flatMap((record: any) => record.values)
+      .find((value: any) => value.propertyId === estimate.id);
+    invalidNumberValue.numberValue = null;
+    invalidNumberValue.textValue = 'wrong typed column';
+    const invalidCanonicalPreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: invalidCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(invalidCanonicalPreview.valid).toBe(false);
+    expect(invalidCanonicalPreview.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining('invalid typed storage'),
+        }),
+      ]),
+    );
+    await expect(
+      service.commitImport(
+        {
+          stageId: invalidCanonicalPreview.stageId,
+          expectedSchemaRevision:
+            invalidCanonicalPreview.expectedSchemaRevision,
+        },
+        owner,
+        workspace,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+
     const eventsBeforeRoundTrip = await service.events(
       { collectionId: collection.id, limit: 100 },
       owner,

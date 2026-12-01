@@ -66,6 +66,7 @@ import {
 } from './dto/collection.dto';
 import {
   collectionFilterSchema,
+  collectionPropertyTypes,
   collectionSortSchema,
   CollectionCellState,
   CollectionPropertyType,
@@ -107,6 +108,13 @@ type ImportIssue = {
 type CsvImportRow = {
   title: string;
   values: Record<string, string>;
+};
+
+export type CollectionMutationExecution = {
+  trx?: KyselyTransaction;
+  actorType?: 'user' | 'agent';
+  agentName?: string;
+  requestKey?: string;
 };
 
 @Injectable()
@@ -425,9 +433,13 @@ export class CollectionService {
     return this.getCollection(collection.id, user);
   }
 
-  async createRecord(dto: CreateRecordDto, user: User) {
+  async createRecord(
+    dto: CreateRecordDto,
+    user: User,
+    execution: CollectionMutationExecution = {},
+  ) {
     const context = await this.loadContext(dto.collectionId, user, true);
-    const result = await executeTx(this.db, async (trx) => {
+    const mutate = async (trx: KyselyTransaction) => {
       const collection = await this.collections.findById(
         dto.collectionId,
         trx,
@@ -485,6 +497,7 @@ export class CollectionService {
             },
             user,
             trx,
+            execution,
           );
         }
       }
@@ -494,7 +507,9 @@ export class CollectionService {
           collectionId: collection.id,
           recordPageId: page.id,
           actorId: user.id,
-          actorType: 'user',
+          actorType: execution.actorType ?? 'user',
+          agentName: execution.agentName,
+          requestKey: execution.requestKey,
           operation: 'record.created',
           committedRevision: 0,
           afterValue: { pageId: page.id, title: page.title ?? '' },
@@ -502,17 +517,22 @@ export class CollectionService {
         trx,
       );
       return { page, record };
-    });
+    };
+    const result = execution.trx
+      ? await mutate(execution.trx)
+      : await executeTx(this.db, mutate);
 
-    this.pageService.notifyCreated(result.page);
-    await this.audit.log({
-      event: AuditEvent.COLLECTION_RECORD_CREATED,
-      resourceType: AuditResource.COLLECTION,
-      resourceId: dto.collectionId,
-      spaceId: context.collection.spaceId,
-      metadata: { recordPageId: result.page.id },
-    });
-    await this.emitInvalidation(context, 'record.created', result.page.id);
+    if (!execution.trx) {
+      this.pageService.notifyCreated(result.page);
+      await this.audit.log({
+        event: AuditEvent.COLLECTION_RECORD_CREATED,
+        resourceType: AuditResource.COLLECTION,
+        resourceId: dto.collectionId,
+        spaceId: context.collection.spaceId,
+        metadata: { recordPageId: result.page.id },
+      });
+      await this.emitInvalidation(context, 'record.created', result.page.id);
+    }
     return {
       page: result.page,
       titleRevision: Number(result.record.titleRevision),
@@ -1144,20 +1164,53 @@ export class CollectionService {
     };
   }
 
-  async setValue(dto: SetCollectionValueDto, user: User) {
+  async setValue(
+    dto: SetCollectionValueDto,
+    user: User,
+    execution: CollectionMutationExecution = {},
+  ) {
     const context = await this.loadContext(dto.collectionId, user, true);
     const page = await this.pages.findById(dto.recordPageId);
     if (!page) throw new NotFoundException('Record page not found');
     await this.pageAccess.validateCanEdit(page, user);
 
-    const cell = await executeTx(this.db, (trx) =>
-      this.writeValueInTransaction(dto, user, trx),
-    );
-    await this.emitInvalidation(context, 'value.changed', dto.recordPageId, {
-      propertyId: dto.propertyId,
-      revision: cell.revision,
-    });
+    const mutate = (trx: KyselyTransaction) =>
+      this.writeValueInTransaction(dto, user, trx, execution);
+    const cell = execution.trx
+      ? await mutate(execution.trx)
+      : await executeTx(this.db, mutate);
+    if (!execution.trx) {
+      await this.emitInvalidation(context, 'value.changed', dto.recordPageId, {
+        propertyId: dto.propertyId,
+        revision: cell.revision,
+      });
+    }
     return cell;
+  }
+
+  async notifyAgentRecordCreated(
+    collectionId: string,
+    recordPageId: string,
+    user: User,
+  ) {
+    const context = await this.loadContext(collectionId, user, true);
+    const page = await this.pages.findById(recordPageId);
+    if (page) this.pageService.notifyCreated(page);
+    await this.emitInvalidation(context, 'record.created', recordPageId);
+  }
+
+  async notifyAgentValueChanged(
+    collectionId: string,
+    recordPageId: string,
+    propertyId: string,
+    revision: number,
+    user: User,
+  ) {
+    const context = await this.loadContext(collectionId, user, true);
+    await this.emitInvalidation(context, 'value.changed', recordPageId, {
+      propertyId,
+      revision,
+    });
   }
 
   async setTitle(dto: SetRecordTitleDto, user: User) {
@@ -1801,6 +1854,11 @@ export class CollectionService {
           values: (valuesByPage.get(record.pageId) ?? []).map((value) => ({
             ...value,
             revision: Number(value.revision),
+            dateValue: value.dateValue
+              ? value.dateValue instanceof Date
+                ? value.dateValue.toISOString().slice(0, 10)
+                : String(value.dateValue).slice(0, 10)
+              : null,
           })),
         })),
       },
@@ -1817,6 +1875,37 @@ export class CollectionService {
     );
     const archive = dto.archive as any;
     const issues = this.validateCanonicalArchive(archive);
+    const personIds = [
+      ...new Set<string>(
+        (archive?.collection?.records ?? []).flatMap((record: any) =>
+          (record?.values ?? [])
+            .filter(
+              (value: any) =>
+                value?.valueType === 'person' &&
+                value?.isSet === true &&
+                typeof value?.personUserId === 'string',
+            )
+            .map((value: any) => value.personUserId),
+        ),
+      ),
+    ];
+    if (personIds.length > 0) {
+      const members = await this.db
+        .selectFrom('users')
+        .select('id')
+        .where('workspaceId', '=', user.workspaceId)
+        .where('id', 'in', personIds)
+        .execute();
+      const memberIds = new Set(members.map((member) => member.id));
+      for (const personId of personIds) {
+        if (!memberIds.has(personId)) {
+          issues.push({
+            severity: 'error',
+            message: `Person value references user ${personId}, who is not in this workspace.`,
+          });
+        }
+      }
+    }
     if (archive?.collection?.schemaRevision !== dto.expectedSchemaRevision) {
       issues.push({
         severity: 'error',
@@ -1995,11 +2084,10 @@ export class CollectionService {
 
   private validateCanonicalArchive(archive: any): ImportIssue[] {
     const issues: ImportIssue[] = [];
+    const error = (message: string) =>
+      issues.push({ severity: 'error', message });
     if (archive?.format !== 'wrenlore.collection' || archive?.version !== 1) {
-      issues.push({
-        severity: 'error',
-        message: 'Unsupported canonical Collection archive format or version.',
-      });
+      error('Unsupported canonical Collection archive format or version.');
     }
     const collection = archive?.collection;
     if (
@@ -2011,38 +2099,215 @@ export class CollectionService {
       !Array.isArray(collection.views) ||
       !Array.isArray(collection.records)
     ) {
-      issues.push({
-        severity: 'error',
-        message: 'Archive is missing required Collection structures.',
-      });
+      error('Archive is missing required Collection structures.');
     }
     const ids = new Set<string>();
     const add = (id: unknown, label: string) => {
       if (typeof id !== 'string' || !isUuid(id)) {
-        issues.push({
-          severity: 'error',
-          message: `${label} has an invalid ID.`,
-        });
+        error(`${label} has an invalid ID.`);
       } else if (ids.has(id)) {
-        issues.push({
-          severity: 'error',
-          message: `${label} reuses ID ${id}.`,
-        });
+        error(`${label} reuses ID ${id}.`);
       } else {
         ids.add(id);
       }
     };
-    if (collection) {
-      add(collection.id, 'Collection');
-      add(collection.page?.id, 'Collection page');
-      for (const property of collection.properties ?? []) {
-        add(property.id, 'Property');
-        for (const option of property.options ?? []) add(option.id, 'Option');
+    if (!collection) return issues;
+
+    add(collection.id, 'Collection');
+    add(collection.page?.id, 'Collection page');
+    if (
+      !Number.isInteger(collection.schemaRevision) ||
+      collection.schemaRevision < 1
+    ) {
+      error('Collection schema revision must be a positive integer.');
+    }
+    if (
+      typeof collection.page?.title !== 'string' ||
+      collection.page.title.length > 255
+    ) {
+      error(
+        'Collection page title must be a string of at most 255 characters.',
+      );
+    }
+
+    const propertyTypes = new Map<string, CollectionPropertyType>();
+    const optionIds = new Map<string, Set<string>>();
+    for (const property of collection.properties ?? []) {
+      add(property?.id, 'Property');
+      if (typeof property?.name !== 'string' || property.name.length > 255) {
+        error('Every property needs a name of at most 255 characters.');
       }
-      for (const view of collection.views ?? []) add(view.id, 'View');
-      for (const record of collection.records ?? []) {
-        add(record.page?.id, 'Record page');
-        for (const value of record.values ?? []) add(value.id, 'Value');
+      if (!collectionPropertyTypes.includes(property?.type)) {
+        error(`Property ${property?.id ?? '(unknown)'} has an invalid type.`);
+        continue;
+      }
+      propertyTypes.set(property.id, property.type);
+      if (!Number.isInteger(property.revision) || property.revision < 1) {
+        error(`Property ${property.id} has an invalid revision.`);
+      }
+      if (typeof property.position !== 'string' || !property.position) {
+        error(`Property ${property.id} has an invalid position.`);
+      }
+      try {
+        this.validatePropertyConfig(property.type, property.config ?? {});
+      } catch {
+        error(`Property ${property.id} has invalid configuration.`);
+      }
+      if (!Array.isArray(property.options)) {
+        error(`Property ${property.id} options must be an array.`);
+        continue;
+      }
+      const propertyOptionIds = new Set<string>();
+      optionIds.set(property.id, propertyOptionIds);
+      for (const option of property.options) {
+        add(option?.id, 'Option');
+        if (typeof option?.id === 'string') propertyOptionIds.add(option.id);
+        if (typeof option?.name !== 'string' || option.name.length > 255) {
+          error(`Property ${property.id} has an option with an invalid name.`);
+        }
+        if (!Number.isInteger(option?.revision) || option.revision < 1) {
+          error(`Option ${option?.id ?? '(unknown)'} has an invalid revision.`);
+        }
+        if (typeof option?.position !== 'string' || !option.position) {
+          error(`Option ${option?.id ?? '(unknown)'} has an invalid position.`);
+        }
+        if (
+          property.type === 'status' &&
+          !['not_started', 'in_progress', 'complete'].includes(
+            option?.statusGroup,
+          )
+        ) {
+          error(
+            `Status option ${option?.id ?? '(unknown)'} has no valid group.`,
+          );
+        }
+      }
+    }
+
+    for (const view of collection.views ?? []) {
+      add(view?.id, 'View');
+      if (typeof view?.name !== 'string' || view.name.length > 255) {
+        error('Every view needs a name of at most 255 characters.');
+      }
+      if (!Number.isInteger(view?.revision) || view.revision < 1) {
+        error(`View ${view?.id ?? '(unknown)'} has an invalid revision.`);
+      }
+      if (typeof view?.position !== 'string' || !view.position) {
+        error(`View ${view?.id ?? '(unknown)'} has an invalid position.`);
+      }
+      try {
+        parseCollectionViewDefinition(view?.definition, propertyTypes);
+      } catch {
+        error(`View ${view?.id ?? '(unknown)'} has an invalid definition.`);
+      }
+    }
+
+    const typedColumns = [
+      'textValue',
+      'numberValue',
+      'dateValue',
+      'optionId',
+      'personUserId',
+    ] as const;
+    const expectedColumn: Record<CollectionPropertyType, string> = {
+      text: 'textValue',
+      number: 'numberValue',
+      date: 'dateValue',
+      select: 'optionId',
+      status: 'optionId',
+      person: 'personUserId',
+    };
+    for (const record of collection.records ?? []) {
+      add(record?.page?.id, 'Record page');
+      if (
+        typeof record?.page?.title !== 'string' ||
+        record.page.title.length > 255
+      ) {
+        error('Every record page needs a title of at most 255 characters.');
+      }
+      if (typeof record?.position !== 'string' || !record.position) {
+        error(
+          `Record ${record?.page?.id ?? '(unknown)'} has an invalid position.`,
+        );
+      }
+      if (
+        !Number.isInteger(record?.titleRevision) ||
+        record.titleRevision < 0
+      ) {
+        error(
+          `Record ${record?.page?.id ?? '(unknown)'} has an invalid title revision.`,
+        );
+      }
+      if (!Array.isArray(record?.values)) {
+        error(
+          `Record ${record?.page?.id ?? '(unknown)'} values must be an array.`,
+        );
+        continue;
+      }
+      const seenProperties = new Set<string>();
+      for (const value of record.values) {
+        add(value?.id, 'Value');
+        const type = propertyTypes.get(value?.propertyId);
+        if (!type) {
+          error(
+            `Value ${value?.id ?? '(unknown)'} references an unknown property.`,
+          );
+          continue;
+        }
+        if (seenProperties.has(value.propertyId)) {
+          error(
+            `Record ${record.page.id} has more than one value for property ${value.propertyId}.`,
+          );
+        }
+        seenProperties.add(value.propertyId);
+        if (value.valueType !== type) {
+          error(`Value ${value.id} does not match its property type.`);
+        }
+        if (!Number.isInteger(value.revision) || value.revision < 1) {
+          error(`Value ${value.id} has an invalid revision.`);
+        }
+        if (typeof value.isSet !== 'boolean') {
+          error(`Value ${value.id} has an invalid set/clear state.`);
+          continue;
+        }
+        const populated = typedColumns.filter(
+          (column) => value[column] !== null && value[column] !== undefined,
+        );
+        if (!value.isSet) {
+          if (populated.length > 0) {
+            error(`Cleared value ${value.id} contains typed data.`);
+          }
+          continue;
+        }
+        if (populated.length !== 1 || populated[0] !== expectedColumn[type]) {
+          error(`Set value ${value.id} has invalid typed storage.`);
+          continue;
+        }
+        if (type === 'text' && typeof value.textValue !== 'string') {
+          error(`Text value ${value.id} is not a string.`);
+        } else if (
+          type === 'number' &&
+          !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(value.numberValue))
+        ) {
+          error(`Number value ${value.id} is invalid.`);
+        } else if (type === 'date') {
+          const date = String(value.dateValue);
+          const parsed = new Date(`${date}T00:00:00.000Z`);
+          if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+            Number.isNaN(parsed.valueOf()) ||
+            parsed.toISOString().slice(0, 10) !== date
+          ) {
+            error(`Date value ${value.id} is invalid.`);
+          }
+        } else if (
+          (type === 'select' || type === 'status') &&
+          !optionIds.get(value.propertyId)?.has(value.optionId)
+        ) {
+          error(`Option value ${value.id} references an unknown option.`);
+        } else if (type === 'person' && !isUuid(value.personUserId)) {
+          error(`Person value ${value.id} has an invalid user ID.`);
+        }
       }
     }
     return issues;
@@ -2448,6 +2713,7 @@ export class CollectionService {
     dto: SetCollectionValueDto,
     user: User,
     trx: KyselyTransaction,
+    execution: CollectionMutationExecution = {},
   ): Promise<CollectionCellState> {
     const [record, property] = await Promise.all([
       this.collections.findRecord(
@@ -2557,7 +2823,9 @@ export class CollectionService {
         recordPageId: dto.recordPageId,
         propertyId: dto.propertyId,
         actorId: user.id,
-        actorType: 'user',
+        actorType: execution.actorType ?? 'user',
+        agentName: execution.agentName,
+        requestKey: execution.requestKey,
         operation: dto.clear ? 'value.cleared' : 'value.set',
         baseRevision: currentRevision,
         committedRevision: saved.revision,

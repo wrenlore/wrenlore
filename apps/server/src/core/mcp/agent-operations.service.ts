@@ -433,67 +433,114 @@ export class AgentOperationsService {
         );
       }
       case 'create_collection_record': {
-        return this.writeOnce(actor, name, args, async (_trx, current) => {
-          const page = await this.tokens.requirePage(
-            current,
-            args.pageId,
-            true,
-          );
-          const collection = await this.collections.getCollectionByPage(
-            page.id,
-            current.user,
-          );
-          const created = await this.collections.createRecord(
-            {
+        const result = await this.writeOnce(
+          actor,
+          name,
+          args,
+          async (trx, current) => {
+            const page = await this.tokens.requirePage(
+              current,
+              args.pageId,
+              true,
+              trx,
+            );
+            const collection = await this.collections.getCollectionByPage(
+              page.id,
+              current.user,
+            );
+            const created = await this.collections.createRecord(
+              {
+                collectionId: collection.id,
+                expectedSchemaRevision: args.expectedSchemaRevision,
+                title: args.title,
+                initialValues: args.initialValues,
+              },
+              current.user,
+              {
+                trx,
+                actorType: 'agent',
+                agentName: current.agentName,
+                requestKey: args.requestKey,
+              },
+            );
+            return {
               collectionId: collection.id,
-              expectedSchemaRevision: args.expectedSchemaRevision,
-              title: args.title,
-              initialValues: args.initialValues,
-            },
-            current.user,
+              pageId: created.page.id,
+              slugId: created.page.slugId,
+              spaceId: collection.spaceId,
+              titleRevision: created.titleRevision,
+              persisted: true,
+            };
+          },
+        );
+        if (!result.replayed) {
+          await this.collections.notifyAgentRecordCreated(
+            result.collectionId,
+            result.pageId,
+            actor.user,
           );
-          return {
-            collectionId: collection.id,
-            pageId: created.page.id,
-            slugId: created.page.slugId,
-            spaceId: collection.spaceId,
-            titleRevision: created.titleRevision,
-            persisted: true,
-          };
-        });
+        }
+        return result;
       }
       case 'set_collection_value': {
-        return this.writeOnce(actor, name, args, async (_trx, current) => {
-          const page = await this.tokens.requirePage(
-            current,
-            args.pageId,
-            true,
-          );
-          await this.tokens.requirePage(current, args.recordPageId, true);
-          const collection = await this.collections.getCollectionByPage(
-            page.id,
-            current.user,
-          );
-          const cell = await this.collections.setValue(
-            {
+        const result = await this.writeOnce(
+          actor,
+          name,
+          args,
+          async (trx, current) => {
+            const page = await this.tokens.requirePage(
+              current,
+              args.pageId,
+              true,
+              trx,
+            );
+            await this.tokens.requirePage(
+              current,
+              args.recordPageId,
+              true,
+              trx,
+            );
+            const collection = await this.collections.getCollectionByPage(
+              page.id,
+              current.user,
+            );
+            const cell = await this.collections.setValue(
+              {
+                collectionId: collection.id,
+                recordPageId: args.recordPageId,
+                propertyId: args.propertyId,
+                expectedRevision: args.expectedRevision,
+                value: args.value,
+                clear: args.clear,
+              },
+              current.user,
+              {
+                trx,
+                actorType: 'agent',
+                agentName: current.agentName,
+                requestKey: args.requestKey,
+              },
+            );
+            return {
               collectionId: collection.id,
-              recordPageId: args.recordPageId,
+              pageId: args.recordPageId,
+              spaceId: collection.spaceId,
               propertyId: args.propertyId,
-              expectedRevision: args.expectedRevision,
-              value: args.value,
-              clear: args.clear,
-            },
-            current.user,
+              cell,
+              persisted: true,
+            };
+          },
+        );
+        if (!result.replayed) {
+          await this.collections.notifyAgentValueChanged(
+            result.collectionId,
+            result.pageId,
+            result.propertyId,
+            result.cell.revision,
+            actor.user,
           );
-          return {
-            collectionId: collection.id,
-            pageId: args.recordPageId,
-            spaceId: collection.spaceId,
-            propertyId: args.propertyId,
-            cell,
-            persisted: true,
-          };
-        });
+        }
+        return result;
       }
     }
   }
