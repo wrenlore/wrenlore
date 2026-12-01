@@ -1593,18 +1593,39 @@ export class CollectionService {
         ),
       ),
     );
+    const querySorts: CollectionViewDefinitionV1['sorts'] = definition.group
+      ? [
+          {
+            field: definition.group,
+            direction:
+              definition.sorts.find(
+                (sort) =>
+                  fieldReferenceKey(sort.field) ===
+                  fieldReferenceKey(definition.group!),
+              )?.direction ?? 'asc',
+          },
+          ...definition.sorts.filter(
+            (sort) =>
+              fieldReferenceKey(sort.field) !==
+              fieldReferenceKey(definition.group!),
+          ),
+        ]
+      : definition.sorts;
     filtered.sort((left, right) =>
       this.compareRows(
         left,
         right,
-        definition.sorts,
+        querySorts,
         propertyMap,
         optionLabels,
         personLabels,
       ),
     );
 
-    const sortKey = JSON.stringify(definition.sorts);
+    const sortKey = JSON.stringify({
+      group: definition.group ?? null,
+      sorts: querySorts,
+    });
     let start = 0;
     if (dto.cursor) {
       const cursor = this.decodeCursor(dto.cursor);
@@ -1625,7 +1646,7 @@ export class CollectionService {
       }
       const currentTuple = this.sortTuple(
         filtered[index],
-        definition.sorts,
+        querySorts,
         propertyMap,
         optionLabels,
         personLabels,
@@ -1667,7 +1688,7 @@ export class CollectionService {
             sortKey,
             tuple: this.sortTuple(
               last,
-              definition.sorts,
+              querySorts,
               propertyMap,
               optionLabels,
               personLabels,
@@ -1682,7 +1703,13 @@ export class CollectionService {
       propertyMap,
     );
     const groups = definition.group
-      ? this.groupCounts(filtered, definition.group, optionLabels)
+      ? this.groupResults(
+          filtered,
+          definition.group,
+          definition.summaries,
+          propertyMap,
+          optionLabels,
+        )
       : undefined;
     return {
       collectionId: dto.collectionId,
@@ -2780,6 +2807,24 @@ export class CollectionService {
       }
     }
     if (
+      type === 'number' &&
+      config.scale !== undefined &&
+      (!Number.isInteger(config.scale) ||
+        Number(config.scale) < 0 ||
+        Number(config.scale) > 12)
+    ) {
+      throw new BadRequestException(
+        'Number scale must be an integer from 0 to 12',
+      );
+    }
+    if (
+      type === 'number' &&
+      config.format !== undefined &&
+      config.format !== 'plain'
+    ) {
+      throw new BadRequestException('Collections v1 supports plain numbers');
+    }
+    if (
       type === 'person' &&
       config.allowMultiple !== false &&
       config.allowMultiple !== undefined
@@ -3422,21 +3467,27 @@ export class CollectionService {
     }
   }
 
-  private groupCounts(
+  private groupResults(
     rows: InternalRow[],
     group: { kind: 'property'; propertyId: string },
+    summaries: CollectionViewDefinitionV1['summaries'],
+    propertyMap: ReadonlyMap<string, CollectionPropertyType>,
     optionLabels: ReadonlyMap<string, string>,
   ) {
-    const counts = new Map<string | null, number>();
+    const grouped = new Map<string | null, InternalRow[]>();
     for (const row of rows) {
       const cell = row.values[group.propertyId];
-      const key =
-        cell?.state === 'set'
-          ? (optionLabels.get(cell.value) ?? cell.value)
-          : null;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const key = cell?.state === 'set' ? cell.value : null;
+      const bucket = grouped.get(key);
+      if (bucket) bucket.push(row);
+      else grouped.set(key, [row]);
     }
-    return [...counts.entries()].map(([key, count]) => ({ key, count }));
+    return [...grouped.entries()].map(([key, groupRows]) => ({
+      key,
+      label: key === null ? 'Empty' : (optionLabels.get(key) ?? key),
+      count: groupRows.length,
+      summaries: this.calculateSummaries(groupRows, summaries, propertyMap),
+    }));
   }
 
   private compareDecimals(left: string, right: string): number {

@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Badge,
   Button,
   Group,
   Loader,
@@ -45,8 +44,10 @@ import {
 } from "../queries/collection-query";
 import type {
   CollectionFieldReference,
+  CollectionGroupResult,
   CollectionProperty,
   CollectionPropertyType,
+  CollectionResultRow,
   CollectionSummaryFunction,
   CollectionSummaryResult,
 } from "../types/collection.types";
@@ -56,6 +57,7 @@ import { ViewSettings } from "./view-settings";
 import classes from "./collection.module.css";
 import { CollectionHistory } from "./collection-history";
 import { CollectionInterchange } from "./collection-interchange";
+import { formatCollectionNumber } from "./collection-format";
 
 const ROW_HEIGHT = 42;
 const OVERSCAN = 8;
@@ -128,14 +130,23 @@ function summaryOptions(type?: CollectionPropertyType) {
   return COMMON_SUMMARIES;
 }
 
-function formatSummary(result?: CollectionSummaryResult) {
+function formatSummary(
+  result?: CollectionSummaryResult,
+  property?: CollectionProperty,
+) {
   if (!result || result.value === null) return "—";
   if (typeof result.value === "number") {
-    return new Intl.NumberFormat(undefined, {
-      maximumFractionDigits: 6,
-    }).format(result.value);
+    return formatCollectionNumber(result.value, property?.config);
   }
   return result.value;
+}
+
+type CollectionDisplayItem =
+  | { kind: "group"; key: string; group: CollectionGroupResult }
+  | { kind: "row"; key: string; row: CollectionResultRow };
+
+function groupKey(value: string | null) {
+  return value === null ? "group:empty" : `group:${value}`;
 }
 
 function SummaryMenu({
@@ -287,6 +298,38 @@ export function CollectionPage({ page }: { page: IPage }) {
   const properties = new Map(
     collection?.properties.map((property) => [property.id, property]) ?? [],
   );
+  const groupResults = firstResult?.groups ?? [];
+  const displayItems = useMemo<CollectionDisplayItem[]>(() => {
+    const group = view?.definition.group;
+    if (!group || !firstResult?.groups) {
+      return rows.map((row) => ({ kind: "row", key: row.pageId, row }));
+    }
+    const metadata = new Map(
+      firstResult.groups.map((result) => [groupKey(result.key), result]),
+    );
+    const items: CollectionDisplayItem[] = [];
+    let previous: string | undefined;
+    for (const row of rows) {
+      const cell = row.values[group.propertyId];
+      const raw = cell?.state === "set" ? cell.value : null;
+      const key = groupKey(raw);
+      if (key !== previous) {
+        items.push({
+          kind: "group",
+          key,
+          group: metadata.get(key) ?? {
+            key: raw,
+            label: raw ?? "Empty",
+            count: 0,
+            summaries: [],
+          },
+        });
+        previous = key;
+      }
+      items.push({ kind: "row", key: row.pageId, row });
+    }
+    return items;
+  }, [firstResult?.groups, rows, view?.definition.group]);
   const columnWidths = visibleFields.map((field) => {
     const key = fieldConfigKey(field);
     const configured = widthOverrides[key];
@@ -304,10 +347,10 @@ export function CollectionPage({ page }: { page: IPage }) {
   const [viewportHeight, setViewportHeight] = useState(560);
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const end = Math.min(
-    rows.length,
+    displayItems.length,
     Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
   );
-  const canvasRows = rows.length + (rowsQuery.hasNextPage ? 1 : 0);
+  const canvasRows = displayItems.length + (rowsQuery.hasNextPage ? 1 : 0);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -322,13 +365,18 @@ export function CollectionPage({ page }: { page: IPage }) {
 
   useEffect(() => {
     if (
-      end >= Math.max(0, rows.length - 10) &&
+      end >= Math.max(0, displayItems.length - 10) &&
       rowsQuery.hasNextPage &&
       !rowsQuery.isFetchingNextPage
     ) {
       rowsQuery.fetchNextPage();
     }
-  }, [end, rows.length, rowsQuery.hasNextPage, rowsQuery.isFetchingNextPage]);
+  }, [
+    displayItems.length,
+    end,
+    rowsQuery.hasNextPage,
+    rowsQuery.isFetchingNextPage,
+  ]);
 
   const beginColumnResize = (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -539,15 +587,6 @@ export function CollectionPage({ page }: { page: IPage }) {
           >
             View
           </Button>
-          {view.definition.group && firstResult?.groups && (
-            <Group gap={6} className={classes.groupSummary}>
-              {firstResult.groups.slice(0, 5).map((group) => (
-                <Badge key={group.key ?? "empty"} variant="light" color="gray">
-                  {group.key ?? "Empty"}: {group.count}
-                </Badge>
-              ))}
-            </Group>
-          )}
         </Group>
         <Group gap="xs">
           <Text size="sm" c="dimmed">
@@ -612,7 +651,10 @@ export function CollectionPage({ page }: { page: IPage }) {
         className={classes.tableFrame}
         role="grid"
         aria-rowcount={
-          total + 1 + (view.definition.summaries.length > 0 ? 1 : 0)
+          total +
+          groupResults.length +
+          1 +
+          (view.definition.summaries.length > 0 ? 1 : 0)
         }
       >
         <div
@@ -748,8 +790,8 @@ export function CollectionPage({ page }: { page: IPage }) {
             >
               {Array.from({ length: Math.max(0, end - start) }, (_, offset) => {
                 const index = start + offset;
-                const row = rows[index];
-                if (!row) {
+                const item = displayItems[index];
+                if (!item) {
                   return (
                     <div
                       key={`loading-${index}`}
@@ -758,6 +800,64 @@ export function CollectionPage({ page }: { page: IPage }) {
                     />
                   );
                 }
+                if (item.kind === "group") {
+                  return (
+                    <div
+                      key={item.key}
+                      className={classes.groupRow}
+                      role="row"
+                      aria-label={`${item.group.label} group, ${item.group.count} records`}
+                      style={{
+                        top: index * ROW_HEIGHT,
+                        gridTemplateColumns: gridTemplate,
+                        width: gridWidth,
+                      }}
+                    >
+                      {visibleFields.map((field, fieldIndex) => {
+                        const property =
+                          field.kind === "property"
+                            ? properties.get(field.propertyId)
+                            : undefined;
+                        const configured = view.definition.summaries.find(
+                          (summary) => sameField(summary.field, field),
+                        );
+                        const result = item.group.summaries.find((summary) =>
+                          sameField(summary.field, field),
+                        );
+                        return (
+                          <div
+                            className={classes.groupCell}
+                            role="gridcell"
+                            key={fieldKey(field)}
+                          >
+                            {fieldIndex === 0 ? (
+                              <>
+                                <strong>{item.group.label}</strong>
+                                <span>
+                                  {item.group.count.toLocaleString()}{" "}
+                                  {item.group.count === 1
+                                    ? "record"
+                                    : "records"}
+                                </span>
+                              </>
+                            ) : configured ? (
+                              <>
+                                <span>
+                                  {SUMMARY_LABELS.get(configured.function)}
+                                </span>
+                                <strong>
+                                  {formatSummary(result, property)}
+                                </strong>
+                              </>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                      <div className={classes.groupCell} role="gridcell" />
+                    </div>
+                  );
+                }
+                const row = item.row;
                 return (
                   <div
                     key={row.pageId}
@@ -887,7 +987,7 @@ export function CollectionPage({ page }: { page: IPage }) {
                             <span>
                               {SUMMARY_LABELS.get(configured.function)}
                             </span>
-                            <strong>{formatSummary(result)}</strong>
+                            <strong>{formatSummary(result, property)}</strong>
                           </>
                         ) : (
                           <span>+ Summary</span>

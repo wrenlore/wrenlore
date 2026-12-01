@@ -14,6 +14,7 @@ import {
   useSetCollectionValue,
 } from "../queries/collection-query";
 import classes from "./collection.module.css";
+import { formatCollectionNumber } from "./collection-format";
 
 function currentValue(cell: CollectionCellState | undefined) {
   return cell?.state === "set" ? cell.value : "";
@@ -90,6 +91,7 @@ export function ValueCell({ collection, property, row }: ValueCellProps) {
   const cell = row.values[property.id];
   const initial = currentValue(cell);
   const [value, setValue] = useState(initial);
+  const [focused, setFocused] = useState(false);
   const skipNextCommit = useRef(false);
   const mutation = useSetCollectionValue(collection.id);
   const expectedRevision = cell?.revision ?? 0;
@@ -171,13 +173,20 @@ export function ValueCell({ collection, property, row }: ValueCellProps) {
       variant="unstyled"
       type={property.type === "date" ? "date" : "text"}
       inputMode={property.type === "number" ? "decimal" : undefined}
-      value={value}
+      value={
+        property.type === "number" && !focused
+          ? formatCollectionNumber(value, property.config)
+          : value
+      }
       disabled={disabled}
       aria-label={property.name}
       placeholder={cell?.state === "cleared" ? "Cleared" : "Empty"}
       rightSection={clearButton}
+      className={property.type === "number" ? classes.numberInput : undefined}
+      onFocus={() => setFocused(true)}
       onChange={(event) => setValue(event.currentTarget.value)}
       onBlur={() => {
+        setFocused(false);
         if (skipNextCommit.current) {
           skipNextCommit.current = false;
           return;

@@ -518,6 +518,46 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       owner,
     );
     expect(complete.summaries).toEqual(page1.summaries);
+    const grouped = await service.query(
+      {
+        collectionId: collection.id,
+        viewId: view.id,
+        limit: 100,
+        group: { kind: 'property', propertyId: priority.id },
+      },
+      owner,
+    );
+    expect(grouped.rows.map((row) => row.pageId)).toEqual([
+      first.page.id,
+      second.page.id,
+      third.page.id,
+    ]);
+    expect(grouped.groups).toEqual([
+      {
+        key: high.id,
+        label: 'High',
+        count: 1,
+        summaries: [
+          {
+            field: { kind: 'property', propertyId: estimate.id },
+            function: 'sum',
+            value: 15,
+          },
+        ],
+      },
+      {
+        key: null,
+        label: 'Empty',
+        count: 2,
+        summaries: [
+          {
+            field: { kind: 'property', propertyId: estimate.id },
+            function: 'sum',
+            value: 102,
+          },
+        ],
+      },
+    ]);
     const firstResult = complete.rows.find(
       (row) => row.pageId === first.page.id,
     )!;

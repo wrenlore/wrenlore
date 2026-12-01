@@ -147,6 +147,13 @@ export interface CollectionSummaryResult {
   value: string | number | null;
 }
 
+export interface CollectionGroupResult {
+  key: string | null;
+  label: string;
+  count: number;
+  summaries: CollectionSummaryResult[];
+}
+
 export interface CollectionQueryResult {
   collectionId: string;
   schemaRevision: number;
@@ -156,7 +163,7 @@ export interface CollectionQueryResult {
   nextCursor: string | null;
   total: number;
   summaries: CollectionSummaryResult[];
-  groups?: Array<{ key: string | null; count: number }>;
+  groups?: CollectionGroupResult[];
 }
 
 export interface CollectionRecordInfo {

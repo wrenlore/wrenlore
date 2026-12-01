@@ -258,5 +258,10 @@ export interface CollectionQueryResult {
   nextCursor: string | null;
   total: number;
   summaries: ReadonlyArray<CollectionSummaryResult>;
-  groups?: ReadonlyArray<{ key: string | null; count: number }>;
+  groups?: ReadonlyArray<{
+    key: string | null;
+    label: string;
+    count: number;
+    summaries: ReadonlyArray<CollectionSummaryResult>;
+  }>;
 }

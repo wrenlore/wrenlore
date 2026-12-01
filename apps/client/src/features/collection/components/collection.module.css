@@ -12,12 +12,6 @@
   min-height: 36px;
 }
 
-.groupSummary {
-  max-width: 420px;
-  overflow: hidden;
-  flex-wrap: nowrap;
-}
-
 .tableFrame {
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);
@@ -26,7 +20,8 @@
 }
 
 .headerRow,
-.dataRow {
+.dataRow,
+.groupRow {
   display: grid;
   min-width: max-content;
 }
@@ -243,6 +238,7 @@
 }
 
 .dataRow,
+.groupRow,
 .loadingRow {
   position: absolute;
   left: 0;
@@ -265,6 +261,38 @@
   min-width: 0;
   padding-bottom: 4px;
   border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.groupRow {
+  color: var(--mantine-color-dimmed);
+  background: var(--mantine-color-default-hover);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+}
+
+.groupCell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px;
+  border-right: 1px solid var(--mantine-color-default-border);
+}
+
+.groupCell:first-child {
+  justify-content: flex-start;
+}
+
+.groupCell:last-child {
+  border-right: 0;
+}
+
+.groupCell strong {
+  overflow: hidden;
+  color: var(--mantine-color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dataRow:hover {
@@ -294,6 +322,11 @@
 .dataCell :global(.mantine-Input-input:focus) {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: -2px;
+}
+
+.numberInput :global(.mantine-Input-input) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .titleCell {
