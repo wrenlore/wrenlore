@@ -1,5 +1,6 @@
 import { Button, Group, Modal, Stack, TextInput } from "@mantine/core";
 import { useAtom } from "jotai";
+import { useQueryEmit } from "@/features/websocket/use-query-emit";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom";
@@ -22,9 +23,10 @@ export function CreateCollectionModal({
   spaceSlug,
 }: CreateCollectionModalProps) {
   const [title, setTitle] = useState("");
-  const [, setTreeData] = useAtom(treeDataAtom);
+  const [treeData, setTreeData] = useAtom(treeDataAtom);
   const create = useCreateCollection();
   const navigate = useNavigate();
+  const emit = useQueryEmit();
 
   const submit = async () => {
     const collection = await create.mutateAsync({
@@ -32,24 +34,32 @@ export function CreateCollectionModal({
       spaceId,
     });
     const page = collection.page;
-    setTreeData((current) =>
-      sortPositionKeys([
-        ...current.filter((node) => node.id !== page.id),
-        {
-          id: page.id,
-          slugId: page.slugId,
-          name: page.title,
-          icon: page.icon,
-          kind: "collection" as const,
-          position: page.position,
-          spaceId: page.spaceId,
-          parentPageId: page.parentPageId,
-          hasChildren: false,
-          canEdit: true,
-          children: [],
-        },
-      ]),
-    );
+    const node = {
+      id: page.id,
+      slugId: page.slugId,
+      name: page.title,
+      icon: page.icon,
+      kind: "collection" as const,
+      position: page.position,
+      spaceId: page.spaceId,
+      parentPageId: page.parentPageId,
+      hasChildren: false,
+      canEdit: true,
+      children: [],
+    };
+    const nextTree = sortPositionKeys([
+      ...treeData.filter((candidate) => candidate.id !== page.id),
+      node,
+    ]);
+    const index = nextTree.findIndex((candidate) => candidate.id === page.id);
+    setTreeData(nextTree);
+    setTimeout(() => {
+      emit({
+        operation: "addTreeNode",
+        spaceId,
+        payload: { parentId: null, index, data: node },
+      });
+    }, 50);
     await queryClient.invalidateQueries({
       queryKey: ["root-sidebar-pages", spaceId],
     });

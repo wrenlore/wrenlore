@@ -42,6 +42,7 @@ import {
 } from '../../integrations/audit/audit.service';
 import { AuditEvent, AuditResource } from '../../common/events/audit-events';
 import { WsService } from '../../ws/ws.service';
+import { jsonToNode } from '../../collaboration/collaboration.util';
 import { EnvironmentService } from '../../integrations/environment/environment.service';
 import {
   ArchiveCollectionDto,
@@ -462,6 +463,10 @@ export class CollectionService {
         metadata: { operation: 'restored' },
       },
       { workspaceId: workspace.id, actorId: user.id },
+    );
+    await this.emitInvalidation(
+      { collection, page, canEdit: true },
+      'collection.restored',
     );
     return this.getCollection(collection.id, user);
   }
@@ -2284,6 +2289,14 @@ export class CollectionService {
     const issues: ImportIssue[] = [];
     const error = (message: string) =>
       issues.push({ severity: 'error', message });
+    const validatePageContent = (content: unknown, label: string) => {
+      if (content === null || content === undefined) return;
+      try {
+        jsonToNode(content);
+      } catch {
+        error(label + ' content must be valid ProseMirror JSON.');
+      }
+    };
     if (archive?.format !== 'wrenlore.collection' || archive?.version !== 1) {
       error('Unsupported canonical Collection archive format or version.');
     }
@@ -2339,6 +2352,7 @@ export class CollectionService {
     ) {
       error('Collection page text content must be a string or null.');
     }
+    validatePageContent(collection.page?.content, 'Collection page');
 
     const propertyTypes = new Map<string, CollectionPropertyType>();
     const optionIds = new Map<string, Set<string>>();
@@ -2460,6 +2474,7 @@ export class CollectionService {
       ) {
         error(`Record ${recordPageId} text content must be a string or null.`);
       }
+      validatePageContent(recordPage.content, 'Record ' + recordPageId);
       if (typeof record?.position !== 'string' || !record.position) {
         error(
           `Record ${record?.page?.id ?? '(unknown)'} has an invalid position.`,

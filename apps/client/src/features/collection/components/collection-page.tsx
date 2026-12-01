@@ -58,6 +58,12 @@ import classes from "./collection.module.css";
 import { CollectionHistory } from "./collection-history";
 import { CollectionInterchange } from "./collection-interchange";
 import { formatCollectionNumber } from "./collection-format";
+import { useAtom } from "jotai";
+import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom";
+import { SimpleTree } from "react-arborist";
+import type { SpaceTreeNode } from "@/features/page/tree/types";
+import { useQueryEmit } from "@/features/websocket/use-query-emit";
+import { invalidateOnDeletePage } from "@/features/page/queries/page-query";
 
 const ROW_HEIGHT = 42;
 const OVERSCAN = 8;
@@ -231,6 +237,8 @@ function SummaryMenu({
 
 export function CollectionPage({ page }: { page: IPage }) {
   const navigate = useNavigate();
+  const [treeData, setTreeData] = useAtom(treeDataAtom);
+  const emit = useQueryEmit();
   const { data: collection, isLoading, isError } = useCollectionByPage(page.id);
   const [viewId, setViewId] = useState<string | null>(null);
   const [editingProperty, setEditingProperty] = useState<
@@ -565,6 +573,20 @@ export function CollectionPage({ page }: { page: IPage }) {
       collectionId: collection.id,
       expectedSchemaRevision: collection.schemaRevision,
     });
+    const tree = new SimpleTree<SpaceTreeNode>(treeData);
+    const node = tree.find(page.id);
+    if (node) {
+      tree.drop({ id: page.id });
+      setTreeData(tree.data);
+      invalidateOnDeletePage(page.id);
+      setTimeout(() => {
+        emit({
+          operation: "deleteTreeNode",
+          spaceId: page.spaceId,
+          payload: { node: node.data },
+        });
+      }, 50);
+    }
     navigate(`/s/${page.space?.slug ?? ""}`);
   };
 

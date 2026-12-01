@@ -36,6 +36,15 @@ export const useQuerySubscription = () => {
           queryClient.invalidateQueries({
             predicate: (query) => query.queryKey[0] === "collection",
           });
+          if (data.recordPageId) {
+            queryClient.invalidateQueries({
+              predicate: (query) =>
+                query.queryKey[0] === "pages" &&
+                (query.queryKey[1] === data.recordPageId ||
+                  (query.state.data as IPage | undefined)?.id ===
+                    data.recordPageId),
+            });
+          }
           break;
         case "invalidate":
           queryClient.invalidateQueries({

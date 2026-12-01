@@ -946,6 +946,11 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       workspace,
     );
     expect(restoredCollection.id).toBe(collection.id);
+    expect(ws.emitPageScopedEvent).toHaveBeenCalledWith(
+      space.id,
+      collection.page.id,
+      expect.objectContaining({ reason: 'collection.restored' }),
+    );
     const restoredSubtree = await db
       .selectFrom('pages')
       .select(['id', 'deletedAt'])
@@ -1112,6 +1117,50 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       owner,
     );
     expect(missingRecordSlugPreview.valid).toBe(false);
+
+    const invalidCollectionBodyCanonical = structuredClone(canonical) as any;
+    invalidCollectionBodyCanonical.collection.page.content = {
+      type: 'doc',
+      content: 'not-an-array',
+    };
+    const invalidCollectionBodyPreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: invalidCollectionBodyCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(invalidCollectionBodyPreview.valid).toBe(false);
+    expect(invalidCollectionBodyPreview.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining('valid ProseMirror JSON'),
+        }),
+      ]),
+    );
+
+    const invalidRecordBodyCanonical = structuredClone(canonical) as any;
+    invalidRecordBodyCanonical.collection.records[0].page.content = {
+      type: 'doc',
+      content: 'not-an-array',
+    };
+    const invalidRecordBodyPreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: invalidRecordBodyCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(invalidRecordBodyPreview.valid).toBe(false);
+    expect(invalidRecordBodyPreview.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining('valid ProseMirror JSON'),
+        }),
+      ]),
+    );
 
     const invalidSelectGroupCanonical = structuredClone(canonical) as any;
     const invalidSelectProperty =
