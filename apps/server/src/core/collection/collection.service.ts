@@ -415,6 +415,9 @@ export class CollectionService {
       if (!current || !current.archivedAt) {
         throw new NotFoundException('Archived Collection not found');
       }
+      if (Number(current.schemaRevision) !== dto.expectedSchemaRevision) {
+        throw this.schemaConflict(current, dto.expectedSchemaRevision);
+      }
       await trx
         .updateTable('collections')
         .set({ archivedAt: null, updatedAt: new Date() })
@@ -1990,7 +1993,7 @@ export class CollectionService {
 
   async exportCanonicalArchive(collectionId: string, user: User) {
     const collection = await this.getCollection(collectionId, user);
-    const rows = await this.exportableRows(collectionId, user);
+    const rows = await this.exportableArchiveRows(collectionId, user);
     const [archiveProperties, archiveViews, collectionPage] = await Promise.all(
       [
         this.collections.listProperties(collectionId, true),
@@ -2027,6 +2030,7 @@ export class CollectionService {
               'page.title',
               'page.content',
               'page.textContent',
+              'page.deletedAt',
             ])
             .where('record.collectionId', '=', collectionId)
             .where('record.pageId', 'in', pageIds)
@@ -2087,6 +2091,7 @@ export class CollectionService {
           },
           position: record.position,
           titleRevision: Number(record.titleRevision),
+          archivedAt: record.deletedAt?.toISOString() ?? null,
           createdAt: record.createdAt,
           updatedAt: record.updatedAt,
           values: (valuesByPage.get(record.pageId) ?? []).map((value) => ({
@@ -2205,6 +2210,33 @@ export class CollectionService {
       return this.commitCanonicalImport(stage, user, workspace);
     }
     return this.commitCsvImport(stage, user, workspace);
+  }
+
+  private async exportableArchiveRows(
+    collectionId: string,
+    user: User,
+  ): Promise<Array<{ pageId: string }>> {
+    const [allCount, authorizedRows] = await Promise.all([
+      this.db
+        .selectFrom('collectionRecords')
+        .select(({ fn }) => fn.countAll<number>().as('count'))
+        .where('collectionId', '=', collectionId)
+        .executeTakeFirstOrThrow(),
+      this.db
+        .selectFrom('collectionRecords as record')
+        .innerJoin('pages as p', 'p.id', 'record.pageId')
+        .select('record.pageId')
+        .where('record.collectionId', '=', collectionId)
+        .where(this.authorizedPagePredicate(user.id))
+        .orderBy('record.position')
+        .execute(),
+    ]);
+    if (Number(allCount.count) !== authorizedRows.length) {
+      throw new ForbiddenException(
+        'A complete export requires access to every record.',
+      );
+    }
+    return authorizedRows;
   }
 
   private async exportableRows(collectionId: string, user: User) {
@@ -2524,6 +2556,14 @@ export class CollectionService {
         error(
           `Record ${record?.page?.id ?? '(unknown)'} has an invalid title revision.`,
         );
+      }
+      if (
+        record?.archivedAt !== null &&
+        record?.archivedAt !== undefined &&
+        (typeof record.archivedAt !== 'string' ||
+          Number.isNaN(new Date(record.archivedAt).valueOf()))
+      ) {
+        error('Record ' + recordPageId + ' has an invalid archive timestamp.');
       }
       if (!Array.isArray(record?.values)) {
         error(
@@ -2872,6 +2912,8 @@ export class CollectionService {
               creatorId: user.id,
               lastUpdatedById: user.id,
               kind: 'collection_record',
+              deletedAt: record.archivedAt ? new Date(record.archivedAt) : null,
+              deletedById: record.archivedAt ? user.id : null,
             })
             .execute();
           await trx

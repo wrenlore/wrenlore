@@ -1034,6 +1034,39 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       individuallyArchivedAt.valueOf(),
     );
 
+    await db
+      .updateTable('collections')
+      .set({ schemaRevision: 10 })
+      .where('id', '=', collection.id)
+      .execute();
+    const collectionRepo = (service as any).collections;
+    const originalFindById = collectionRepo.findById.bind(collectionRepo);
+    let restoreFindCalls = 0;
+    const restoreFindSpy = jest
+      .spyOn(collectionRepo, 'findById')
+      .mockImplementation(async (...args: any[]) => {
+        const result = await originalFindById(...args);
+        restoreFindCalls += 1;
+        return restoreFindCalls === 1 && result
+          ? { ...result, schemaRevision: 9 }
+          : result;
+      });
+    await expect(
+      service.restoreCollection(
+        { collectionId: collection.id, expectedSchemaRevision: 9 },
+        owner,
+        workspace,
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'COLLECTION_SCHEMA_CONFLICT' }),
+    });
+    restoreFindSpy.mockRestore();
+    await db
+      .updateTable('collections')
+      .set({ schemaRevision: 9 })
+      .where('id', '=', collection.id)
+      .execute();
+
     const restoredCollection = await service.restoreCollection(
       { collectionId: collection.id, expectedSchemaRevision: 9 },
       owner,
@@ -1149,7 +1182,14 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         schemaRevision: 9,
       },
     });
-    expect(canonical.collection.records).toHaveLength(4);
+    expect(canonical.collection.records).toHaveLength(5);
+    expect(
+      canonical.collection.records.find(
+        (record) => record.page.id === emptySchemaRecord.page.id,
+      ),
+    ).toMatchObject({
+      archivedAt: expect.any(String),
+    });
     expect(canonical.collection.page).toMatchObject({
       content: collectionDescription,
       textContent: 'Canonical Collection description',
@@ -1373,10 +1413,13 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
     expect(canonicalPreview.valid).toBe(true);
 
-    const archivedPageIds = canonical.collection.records.map(
+    const canonicalPageIds = canonical.collection.records.map(
       (record) => record.page.id,
     );
-    await db.deleteFrom('pages').where('id', 'in', archivedPageIds).execute();
+    const activeCanonicalPageIds = canonical.collection.records
+      .filter((record) => !record.archivedAt)
+      .map((record) => record.page.id);
+    await db.deleteFrom('pages').where('id', 'in', canonicalPageIds).execute();
     await db.deleteFrom('pages').where('id', '=', collection.page.id).execute();
 
     const canonicalCommit = await service.commitImport(
@@ -1406,8 +1449,17 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       textContent: 'Canonical Collection description',
     });
     expect(roundTripped.rows.map((row) => row.pageId).sort()).toEqual(
-      archivedPageIds.sort(),
+      activeCanonicalPageIds.sort(),
     );
+    const roundTrippedArchivedRecord = await db
+      .selectFrom('pages')
+      .select(['deletedAt', 'kind'])
+      .where('id', '=', emptySchemaRecord.page.id)
+      .executeTakeFirstOrThrow();
+    expect(roundTrippedArchivedRecord).toMatchObject({
+      deletedAt: expect.any(Date),
+      kind: 'collection_record',
+    });
     const restoredFirst = roundTripped.rows.find(
       (row) => row.pageId === first.page.id,
     )!;

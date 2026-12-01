@@ -24,6 +24,7 @@ import {
   updateCollectionProperty,
   updateCollectionView,
 } from "../services/collection-service";
+import useCurrentUser from "@/features/user/hooks/use-current-user";
 import type {
   CollectionInfo,
   CollectionView,
@@ -52,19 +53,22 @@ function useCollectionWriteInvalidation(collectionId?: string) {
 }
 
 export function useCollectionFeatureStatus() {
+  const workspaceId = useCurrentUser().data?.workspace.id;
   return useQuery({
-    queryKey: ["collection-feature-status"],
+    queryKey: ["collection-feature-status", workspaceId],
     queryFn: getCollectionFeatureStatus,
+    enabled: Boolean(workspaceId),
     staleTime: 60_000,
   });
 }
 
 export function useUpdateCollectionFeatureStatus() {
   const client = useQueryClient();
+  const workspaceId = useCurrentUser().data?.workspace.id;
   return useMutation({
     mutationFn: updateCollectionFeatureStatus,
     onSuccess: (status) => {
-      client.setQueryData(["collection-feature-status"], status);
+      client.setQueryData(["collection-feature-status", workspaceId], status);
       notifications.show({
         message: status.enabled
           ? "Collections enabled"
