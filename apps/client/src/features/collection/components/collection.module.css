@@ -312,6 +312,18 @@
   pointer-events: auto;
 }
 
+.collectionSelect :global(.mantine-InputClearButton-root) {
+  opacity: 0;
+  pointer-events: none !important;
+  transition: opacity 100ms ease;
+}
+
+.dataCell:hover .collectionSelect :global(.mantine-InputClearButton-root),
+.collectionSelect:focus-within :global(.mantine-InputClearButton-root) {
+  opacity: 1;
+  pointer-events: auto !important;
+}
+
 .dataCell :global(.mantine-Input-input) {
   min-height: 38px;
   padding-left: 0;

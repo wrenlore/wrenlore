@@ -138,12 +138,16 @@ export function ValueCell({ collection, property, row }: ValueCellProps) {
         variant="unstyled"
         searchable
         clearable
+        className={classes.collectionSelect}
         data={data}
         value={cell?.state === "set" ? cell.value : null}
         disabled={disabled}
         aria-label={property.name}
         placeholder="Empty"
         onChange={(next) => save(next ?? "", next === null)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") event.currentTarget.blur();
+        }}
       />
     );
   }
@@ -158,12 +162,16 @@ export function ValueCell({ collection, property, row }: ValueCellProps) {
         variant="unstyled"
         searchable
         clearable
+        className={classes.collectionSelect}
         data={data}
         value={cell?.state === "set" ? cell.value : null}
         disabled={disabled}
         aria-label={property.name}
         placeholder="Empty"
         onChange={(next) => save(next ?? "", next === null)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") event.currentTarget.blur();
+        }}
       />
     );
   }
