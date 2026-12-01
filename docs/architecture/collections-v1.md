@@ -64,7 +64,7 @@ Cursors bind the Collection, schema revision, view revision and sort definition.
 
 ## Interaction contract
 
-The table uses server windows and DOM virtualization together. It exposes semantic grid, row, column-header, row-index, column-index and selected state. Focus, selection and edit mode are coherent but distinct. Keyboard commit/cancel/navigation, touch editing, scroll gestures and viewport-safe popovers are acceptance requirements. Personal focus, selection, scroll and collapsed groups remain local transient state.
+The table uses server windows and DOM virtualization together. The v1 query engine has an explicit capacity boundary of 25,000 authorized active records and 1,000,000 populated cells per Collection query; it rejects larger materializations instead of allowing unbounded server memory growth. It exposes semantic grid, row, column-header, row-index, column-index and selected state. Focus, selection and edit mode are coherent but distinct. Keyboard commit/cancel/navigation, touch editing, scroll gestures and viewport-safe popovers are acceptance requirements. Personal focus, selection, scroll and collapsed groups remain local transient state.
 
 ## Events, history and portability
 

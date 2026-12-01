@@ -67,3 +67,5 @@ Scoped MCP connections can inspect Collections, run permission-aware queries and
 ## Current boundary
 
 The first release is intentionally Table-only. It does not include relations, formulas, rollups, forms, calendar or Kanban layouts, workflow automation, multi-person fields or offline sync.
+
+A v1 query supports up to 25,000 authorized active records and 1,000,000 populated cells. Larger Collections fail explicitly rather than consuming unbounded server memory.

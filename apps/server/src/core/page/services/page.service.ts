@@ -10,6 +10,7 @@ import { CreatePageDto, ContentFormat } from '../dto/create-page.dto';
 import { ContentOperation, UpdatePageDto } from '../dto/update-page.dto';
 import { PageHistoryRepo } from '@wrenlore/db/repos/page/page-history.repo';
 import { PageRepo } from '@wrenlore/db/repos/page/page.repo';
+import { InstanceSettingRepo } from '@wrenlore/db/repos/instance-setting/instance-setting.repo';
 import { PagePermissionRepo } from '@wrenlore/db/repos/page/page-permission.repo';
 import { InsertablePage, Page, User } from '@wrenlore/db/types/entity.types';
 import { PaginationOptions } from '@wrenlore/db/pagination/pagination-options';
@@ -78,6 +79,7 @@ export class PageService {
     private readonly watcherService: WatcherService,
     private readonly pageHistoryRepo: PageHistoryRepo,
     @Optional() private readonly wsService?: WsService,
+    @Optional() private readonly settings?: InstanceSettingRepo,
   ) {}
 
   async findById(
@@ -258,6 +260,14 @@ export class PageService {
         trx,
       });
       if (!current) throw new NotFoundException('Page not found');
+      if (
+        current.kind !== 'document' &&
+        !(await this.settings?.isCollectionsEnabled(current.workspaceId))
+      ) {
+        throw new NotFoundException(
+          'Collections is not enabled in this workspace',
+        );
+      }
       if (current.kind === 'collection_record' && current.deletedAt) {
         throw new NotFoundException('Collection record not found');
       }

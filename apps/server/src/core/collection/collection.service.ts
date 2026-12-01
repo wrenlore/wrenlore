@@ -91,6 +91,8 @@ type CollectionContext = {
 type InternalRow = CollectionResultRow & { position: string };
 
 const ExactDecimal = Decimal.clone({ precision: 80 });
+const MAX_QUERY_RECORDS = 25_000;
+const MAX_QUERY_VALUES = 1_000_000;
 
 type SortComponent = { nullBucket: 0 | 1; value: string | null };
 
@@ -1616,7 +1618,18 @@ export class CollectionService {
       .where('r.collectionId', '=', dto.collectionId)
       .where('p.deletedAt', 'is', null)
       .where(this.authorizedPagePredicate(user.id))
+      .limit(MAX_QUERY_RECORDS + 1)
       .execute();
+
+    if (baseRows.length > MAX_QUERY_RECORDS) {
+      throw new BadRequestException({
+        code: 'COLLECTION_QUERY_CAPACITY_EXCEEDED',
+        message:
+          'Collections v1 queries support at most ' +
+          MAX_QUERY_RECORDS +
+          ' authorized active records.',
+      });
+    }
 
     const pageIds = baseRows.map((row) => row.pageId);
     const values =
@@ -1631,7 +1644,17 @@ export class CollectionService {
               'in',
               properties.map((property) => property.id),
             )
+            .limit(MAX_QUERY_VALUES + 1)
             .execute();
+    if (values.length > MAX_QUERY_VALUES) {
+      throw new BadRequestException({
+        code: 'COLLECTION_QUERY_CAPACITY_EXCEEDED',
+        message:
+          'Collections v1 queries support at most ' +
+          MAX_QUERY_VALUES +
+          ' populated cells.',
+      });
+    }
     const valuesByPage = new Map<string, Map<string, CollectionCellState>>();
     for (const value of values) {
       let recordValues = valuesByPage.get(value.recordPageId);

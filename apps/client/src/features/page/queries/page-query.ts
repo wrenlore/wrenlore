@@ -177,6 +177,14 @@ export function useRestorePageMutation() {
     onSuccess: async (restoredPage) => {
       notifications.show({ message: "Page restored successfully" });
 
+      // Collection records belong in their Collection table, not the page tree.
+      if (restoredPage.kind === "collection_record") {
+        await queryClient.invalidateQueries({
+          queryKey: ["trash-list", restoredPage.spaceId],
+        });
+        return;
+      }
+
       // Add the restored page back to the tree
       const treeApi = new SimpleTree<SpaceTreeNode>(treeData);
 

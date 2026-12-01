@@ -263,6 +263,7 @@ describe('PageService page permissions', () => {
       {} as any,
       pageHistory as any,
       ws as any,
+      { isCollectionsEnabled: jest.fn().mockResolvedValue(true) } as any,
     );
 
     const result = await service.update(
@@ -350,6 +351,7 @@ describe('PageService page permissions', () => {
       {} as any,
       {} as any,
       {} as any,
+      { isCollectionsEnabled: jest.fn().mockResolvedValue(true) } as any,
     );
 
     await expect(
@@ -410,6 +412,7 @@ describe('PageService page permissions', () => {
       {} as any,
       {} as any,
       {} as any,
+      { isCollectionsEnabled: jest.fn().mockResolvedValue(true) } as any,
     );
 
     await expect(
@@ -423,6 +426,58 @@ describe('PageService page permissions', () => {
         authUser,
       ),
     ).rejects.toThrow('Collection record not found');
+    expect(pageRepo.updatePage).not.toHaveBeenCalled();
+  });
+
+  it('rejects generic structured-page edits while Collections is disabled', async () => {
+    const current = {
+      ...page,
+      kind: 'collection',
+      title: 'Structured page',
+      contributorIds: [],
+    } as any;
+    const db = {
+      transaction: jest.fn().mockReturnValue({
+        execute: jest.fn((callback) => callback({})),
+      }),
+    };
+    const pageRepo = {
+      findById: jest.fn().mockResolvedValue(current),
+      updatePage: jest.fn(),
+    };
+    const settings = {
+      isCollectionsEnabled: jest.fn().mockResolvedValue(false),
+    };
+    const service = new PageService(
+      pageRepo as any,
+      {} as any,
+      {} as any,
+      db as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      settings as any,
+    );
+
+    await expect(
+      service.update(
+        current,
+        {
+          pageId: current.id,
+          title: 'Blocked title',
+        },
+        authUser,
+      ),
+    ).rejects.toThrow('Collections is not enabled in this workspace');
+    expect(settings.isCollectionsEnabled).toHaveBeenCalledWith(
+      current.workspaceId,
+    );
     expect(pageRepo.updatePage).not.toHaveBeenCalled();
   });
 

@@ -1557,6 +1557,41 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         recordPageId: scalePage.id,
       }),
     );
+
+    await sql`
+      with inserted as (
+        insert into pages (
+          slug_id, title, position, parent_page_id, space_id, workspace_id,
+          creator_id, last_updated_by_id, kind
+        )
+        select
+          'overflow-' || lpad(series::text, 5, '0'),
+          'Overflow record ' || lpad(series::text, 5, '0'),
+          'overflow-' || lpad(series::text, 5, '0'),
+          ${collection.page.id}, ${space.id}, ${workspace.id}, ${owner.id},
+          ${owner.id}, 'collection_record'
+        from generate_series(1, 15000) as series
+        returning id, slug_id
+      )
+      insert into collection_records (collection_id, page_id, position, created_by_id)
+      select ${collection.id}, id, slug_id, ${owner.id} from inserted
+    `.execute(db);
+    await expect(
+      service.query(
+        { collectionId: collection.id, viewId: view.id, limit: 100 },
+        owner,
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'COLLECTION_QUERY_CAPACITY_EXCEEDED',
+      }),
+    });
+    await db
+      .deleteFrom('pages')
+      .where('workspaceId', '=', workspace.id)
+      .where('slugId', 'like', 'overflow-%')
+      .execute();
+
     // Retained in CI logs as a concrete 10,000-record scale signal.
     console.info(`COLLECTION_SCALE_10000_QUERY_MS=${scaleElapsedMs}`);
   });
