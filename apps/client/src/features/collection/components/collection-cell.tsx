@@ -116,6 +116,7 @@ export function ValueCell({ collection, property, row }: ValueCellProps) {
           color="gray"
           size="sm"
           aria-label={`Clear ${property.name}`}
+          className={classes.clearValueButton}
           disabled={disabled}
           onClick={() => save("", true)}
         >

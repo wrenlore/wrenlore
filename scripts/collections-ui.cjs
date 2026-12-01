@@ -197,6 +197,11 @@ async function main() {
           ),
         { expected },
       );
+      assert.equal(
+        await page.getByText("Summarize", { exact: true }).count(),
+        0,
+        "ordinary sort clicks never open the summary menu",
+      );
     }
 
     const recordResponsePromise = page.waitForResponse((response) =>
@@ -214,6 +219,37 @@ async function main() {
     const estimateInput = page.locator('input[aria-label="Estimate"]').first();
     await estimateInput.fill("42.50");
     await estimateInput.press("Enter");
+    const clearEstimate = page
+      .getByRole("button", { name: "Clear Estimate" })
+      .first();
+    await clearEstimate.waitFor({ state: "attached" });
+    await page.getByRole("button", { name: "New record" }).hover();
+    await page.waitForTimeout(150);
+    assert.equal(
+      await clearEstimate.evaluate(
+        (element) => getComputedStyle(element).opacity,
+      ),
+      "0",
+      "clear controls stay hidden outside their cell",
+    );
+    await estimateInput.focus();
+    await page.waitForTimeout(150);
+    assert.equal(
+      await clearEstimate.evaluate(
+        (element) => getComputedStyle(element).opacity,
+      ),
+      "1",
+      "clear control appears while the cell is focused",
+    );
+    await estimateInput.press("Escape");
+    await page.waitForTimeout(150);
+    assert.equal(
+      await clearEstimate.evaluate(
+        (element) => getComputedStyle(element).opacity,
+      ),
+      "0",
+      "Escape leaves the cell and hides its clear control",
+    );
     await page.getByLabel("Open Alpha rollout").waitFor();
 
     await page.getByLabel("Open Alpha rollout").click();
@@ -404,7 +440,7 @@ async function main() {
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(serverErrors, []);
     console.log(
-      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, header sort cycle, full-result summary, typed edit, keyboard cancel/commit, record page, history, CSV preview/commit, 10k bounded scroll, narrow viewport, touch tap/scroll",
+      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, isolated header sort/context menu, focus-only clear controls, full-result summary, typed edit, keyboard cancel/commit, record page, history, CSV preview/commit, 10k bounded scroll, narrow viewport, touch tap/scroll",
     );
   } finally {
     await sql?.end({ timeout: 5 });

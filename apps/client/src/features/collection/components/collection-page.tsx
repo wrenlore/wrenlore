@@ -142,58 +142,76 @@ function SummaryMenu({
   type,
   current,
   disabled,
+  openOnClick = false,
   onChange,
   children,
 }: {
   type?: CollectionPropertyType;
   current?: CollectionSummaryFunction;
   disabled: boolean;
+  openOnClick?: boolean;
   onChange: (summary?: CollectionSummaryFunction) => void;
   children: ReactNode;
 }) {
   const [opened, setOpened] = useState(false);
   return (
-    <Menu
-      opened={opened}
-      onChange={setOpened}
-      position="bottom-start"
-      shadow="sm"
+    <div
+      className={classes.summaryMenuTarget}
+      onClick={(event) => {
+        if (
+          !disabled &&
+          openOnClick &&
+          event.target instanceof HTMLElement &&
+          event.target.closest(`.${classes.summaryButton}`)
+        ) {
+          setOpened(true);
+        }
+      }}
+      onContextMenu={(event) => {
+        if (disabled) return;
+        event.preventDefault();
+        setOpened(true);
+      }}
     >
-      <Menu.Target>
-        <div
-          className={classes.summaryMenuTarget}
-          onContextMenu={(event) => {
-            if (disabled) return;
-            event.preventDefault();
-            setOpened(true);
-          }}
-        >
-          {children}
-        </div>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Label>Summarize</Menu.Label>
-        {summaryOptions(type).map((summary) => (
-          <Menu.Item
-            key={summary.value}
-            leftSection={
-              current === summary.value ? <IconCheck size={14} /> : undefined
-            }
-            onClick={() => onChange(summary.value)}
-          >
-            {summary.label}
-          </Menu.Item>
-        ))}
-        {current && (
-          <>
-            <Menu.Divider />
-            <Menu.Item color="red" onClick={() => onChange(undefined)}>
-              Remove summary
+      {children}
+      <Menu
+        opened={opened}
+        onChange={setOpened}
+        position="bottom-start"
+        shadow="sm"
+      >
+        <Menu.Target>
+          <button
+            type="button"
+            className={classes.summaryMenuAnchor}
+            tabIndex={-1}
+            aria-hidden="true"
+          />
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Label>Summarize</Menu.Label>
+          {summaryOptions(type).map((summary) => (
+            <Menu.Item
+              key={summary.value}
+              leftSection={
+                current === summary.value ? <IconCheck size={14} /> : undefined
+              }
+              onClick={() => onChange(summary.value)}
+            >
+              {summary.label}
             </Menu.Item>
-          </>
-        )}
-      </Menu.Dropdown>
-    </Menu>
+          ))}
+          {current && (
+            <>
+              <Menu.Divider />
+              <Menu.Item color="red" onClick={() => onChange(undefined)}>
+                Remove summary
+              </Menu.Item>
+            </>
+          )}
+        </Menu.Dropdown>
+      </Menu>
+    </div>
   );
 }
 
@@ -850,6 +868,7 @@ export function CollectionPage({ page }: { page: IPage }) {
                     <SummaryMenu
                       type={property?.type}
                       current={configured?.function}
+                      openOnClick
                       disabled={
                         !collection.permissions.canEdit || updateView.isPending
                       }
