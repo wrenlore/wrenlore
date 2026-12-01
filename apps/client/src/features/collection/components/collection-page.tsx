@@ -613,7 +613,11 @@ export function CollectionPage({ page }: { page: IPage }) {
               </Button>
               <Menu position="bottom-end" shadow="sm">
                 <Menu.Target>
-                  <ActionIcon variant="default" aria-label="Collection actions">
+                  <ActionIcon
+                    variant="default"
+                    size={36}
+                    aria-label="Collection actions"
+                  >
                     <IconDots size={18} />
                   </ActionIcon>
                 </Menu.Target>
