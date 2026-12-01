@@ -4,15 +4,11 @@ Started: 2026-12-01
 
 Base: `12bd6ac4deb82fad8851db69aeab5947b4a19d68`
 
-Branch: `feat/collections-v1-20261201`
-
-Worktree: `/data-ssd1/github/wrenlore-worktrees/collections-v1`
-
-The branch is pushed in reviewable checkpoints. It must not be merged to `master` before Leo completes acceptance testing and explicitly approves the merge.
+The implementation was developed in reviewable checkpoints against disposable PostgreSQL and Redis services. Public release requires the same build, migration, permission, concurrency, interchange and browser gates recorded below.
 
 ## Implementation result
 
-Status: release candidate implemented and verified on the feature branch. The product remains dark by default through `collections.enabled=false`; no live WrenLore deployment or `master` merge has been performed.
+Status: release candidate implemented and verified. The product remains dark by default through `collections.enabled=false`; enabling it is an explicit workspace-owner decision.
 
 The built v1 follows the frozen contract:
 
@@ -22,7 +18,7 @@ The built v1 follows the frozen contract:
 - Query authorization is applied before filtering, sorting, grouping, totals and cursors. Cursors bind the Collection, schema revision, view revision, sort contract and complete last-row tuple.
 - Table is a semantic, windowed grid. Saved views own visible columns, their order, 80–800 px widths, flat-AND filters, up to three sorts, one Select/Status group and one optional summary per field.
 - Columns resize and reorder directly. Header clicks cycle ascending, descending and unsorted; right-click opens the summary menu. A new property is added to the active view atomically with the schema change.
-- Summaries follow the applicable Obsidian contract: Empty, Filled and Unique for every field; Sum, Average, Minimum, Maximum, Median, Range and Standard deviation for Number; Earliest, Latest and Range for Date. They are calculated after authorization and filtering over the full result, never merely the visible page.
+- Summaries follow the validated field-type contract: Empty, Filled and Unique for every field; Sum, Average, Minimum, Maximum, Median, Range and Standard deviation for Number; Earliest, Latest and Range for Date. They are calculated after authorization and filtering over the full result, never merely the visible page.
 - Structured writes append immutable Collection events, audit activity and page-scoped invalidation. Agent writes share the same transactions and revision rules, preserve request-key idempotency and carry agent attribution.
 - CSV interchange is deliberately lossy and always reports the loss. Canonical archives retain physical IDs, schema, views, values, explicit clears and revisions; preview validates typed storage and references before commit.
 - Structured record text is folded into the existing permission-aware page search projection. Records remain normal editable pages rather than a second document model.
@@ -93,11 +89,11 @@ Run and retain evidence for:
 - canonical round-trip and CSV loss reporting;
 - feature-off behaviour and clean first run.
 
-Fix every discovered blocker on the feature branch, rerun the affected layer plus regression gates and push the verified head. Handoff includes the branch/head, commands, observed results, known non-blocking limitations and exact test route. Merge remains a separate, explicit decision after Leo tests.
+Fix every discovered blocker, rerun the affected layer plus regression gates and record the verified head. Release evidence includes the commands, observed results and known non-blocking limitations.
 
 ## Release-candidate evidence
 
-Evidence was collected on Kobe against the isolated worktree and disposable PostgreSQL/Redis containers. The verified implementation checkpoint is `8ce7642`; the final documentation commit is expected to be newer while containing no product-code change.
+Evidence was collected in an isolated worktree against disposable PostgreSQL and Redis services. Hosted checks must run again on the exact pull-request head before merge.
 
 | Gate                     | Observed result                                                                                                                                                                                                                                                        |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -120,6 +116,8 @@ pnpm --filter server test --runInBand
 COLLECTION_INTEGRATION_DB=postgresql://... pnpm --filter server test --runInBand src/core/collection/collection.integration.spec.ts
 COLLECTIONS_RC_URL=http://127.0.0.1:3051 \
 COLLECTIONS_RC_DATABASE_URL=postgresql://... \
+COLLECTIONS_RC_EMAIL=collections@example.test \
+COLLECTIONS_RC_PASSWORD=... \
 node scripts/collections-ui.cjs
 ```
 
@@ -127,11 +125,11 @@ The browser script wrote reviewed desktop and narrow-viewport screenshots. It al
 
 ## Acceptance-feedback refinement
 
-Leo's first hands-on pass confirmed the object model but exposed unnecessary view-dialog work. The follow-up therefore removed numeric width and sort editors from that dialog, made widths and ordering direct mouse operations, moved sort cycling to the header, made property creation immediately visible in the active view, and added Obsidian-style summaries. Filters, visible-column selection and grouping remain in View because they are genuine view configuration. Rows remain records rather than spreadsheet rows: there is deliberately no Excel-style drag fill, manual row-height drag or row reordering.
+The first hands-on acceptance pass confirmed the object model but exposed unnecessary view-dialog work. The follow-up therefore removed numeric width and sort editors from that dialog, made widths and ordering direct mouse operations, moved sort cycling to the header, made property creation immediately visible in the active view, and added Obsidian-style summaries. Filters, visible-column selection and grouping remain in View because they are genuine view configuration. Rows remain records rather than spreadsheet rows: there is deliberately no Excel-style drag fill, manual row-height drag or row reordering.
 
 The browser acceptance script now exercises the complete interaction contract, including persistence across authoritative view refreshes. The 10,002-record desktop and narrow screenshots were reviewed; the summary bar remains aligned with horizontal scrolling and the table retains a bounded DOM window.
 
-Leo's second pass found two final interaction defects. The summary menu target also reacted to ordinary header clicks, and clear-value controls stayed visible after editing. The header target is now context-menu-only while the footer remains clickable; clear controls appear only on cell hover or keyboard/cell focus and Escape hides them by leaving edit focus. The complete desktop/narrow/touch browser pack passed again with zero browser exceptions or HTTP 5xx responses.
+The second hands-on acceptance pass found two final interaction defects. The summary menu target also reacted to ordinary header clicks, and clear-value controls stayed visible after editing. The header target is now context-menu-only while the footer remains clickable; clear controls appear only on cell hover or keyboard/cell focus and Escape hides them by leaving edit focus. The complete desktop/narrow/touch browser pack passed again with zero browser exceptions or HTTP 5xx responses.
 
 ## Defects found and closed during validation
 
@@ -150,8 +148,8 @@ Leo's second pass found two final interaction defects. The summary menu target a
 - Moved MCP record/value mutations into the request-key transaction and added agent attribution to structured events.
 - Rejected malformed canonical typed values during staging and normalized canonical dates to stable `YYYY-MM-DD` values.
 
-## Product boundary for Leo's acceptance pass
+## Release boundary
 
 This release candidate intentionally contains no offline mode, mobile-specific product, sync engine or plugin system. CSV cannot preserve IDs, clears, revisions, views or page bodies; the UI says so before commit. Canonical restore preserves IDs and therefore refuses an import when those IDs already exist. Person values in a canonical archive must resolve to active users in the target workspace.
 
-Leo's acceptance target is branch `feat/collections-v1-20261201` in `/data-ssd1/github/wrenlore-worktrees/collections-v1`. Acceptance should be performed from the pushed branch head. Any fixes from that pass stay on this branch. Merging `master` remains explicitly out of scope until Leo approves it.
+Acceptance must run from the exact published candidate head. Fixes require a new verified head and a repeat of the affected gates before release.

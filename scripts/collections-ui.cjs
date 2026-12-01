@@ -16,6 +16,8 @@ const postgres = postgresModule.default ?? postgresModule;
 
 const baseUrl = process.env.COLLECTIONS_RC_URL || "http://127.0.0.1:3051";
 const databaseUrl = process.env.COLLECTIONS_RC_DATABASE_URL;
+const testEmail = process.env.COLLECTIONS_RC_EMAIL;
+const testPassword = process.env.COLLECTIONS_RC_PASSWORD;
 const outputDir =
   process.env.COLLECTIONS_RC_OUTPUT || "/tmp/wrenlore-collections-rc";
 
@@ -36,6 +38,14 @@ async function main() {
   assert.ok(
     databaseUrl,
     "COLLECTIONS_RC_DATABASE_URL is required and must target disposable data",
+  );
+  assert.ok(
+    testEmail,
+    "COLLECTIONS_RC_EMAIL is required for the disposable test account",
+  );
+  assert.ok(
+    testPassword,
+    "COLLECTIONS_RC_PASSWORD is required for the disposable test account",
   );
 
   const browser = await chromium.launch({ headless: true });
@@ -62,8 +72,8 @@ async function main() {
     await page.getByRole("heading", { name: "Create workspace" }).waitFor();
     await page.getByLabel("Workspace Name").fill("Collections RC");
     await page.getByLabel("Your Name").fill("Collections Tester");
-    await page.getByLabel("Your Email").fill("collections-rc@example.test");
-    await page.getByLabel("Password").fill("Collections-RC-2026!");
+    await page.getByLabel("Your Email").fill(testEmail);
+    await page.getByLabel("Password").fill(testPassword);
     await page.getByRole("button", { name: "Create workspace" }).click();
     await page.waitForURL(/\/(home|spaces|s\/)/, { timeout: 20_000 });
 
@@ -391,8 +401,8 @@ async function main() {
       `${baseUrl}/api/auth/login`,
       {
         data: {
-          email: "collections-rc@example.test",
-          password: "Collections-RC-2026!",
+          email: testEmail,
+          password: testPassword,
         },
       },
     );

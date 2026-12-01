@@ -1014,7 +1014,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         recordPageId: scalePage.id,
       }),
     );
-    // Retained in CI logs as a concrete Kobe scale signal.
+    // Retained in CI logs as a concrete 10,000-record scale signal.
     console.info(`COLLECTION_SCALE_10000_QUERY_MS=${scaleElapsedMs}`);
   });
 });
