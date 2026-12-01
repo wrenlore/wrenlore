@@ -25,6 +25,7 @@ import { AiModule } from './ai/ai.module';
 import { SsoModule } from './sso/sso.module';
 import { AuditLogModule } from './audit/audit.module';
 import { McpModule } from './mcp/mcp.module';
+import { CollectionModule } from './collection/collection.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { McpModule } from './mcp/mcp.module';
     SsoModule,
     AuditLogModule,
     McpModule,
+    CollectionModule,
   ],
 })
 export class CoreModule implements NestModule {

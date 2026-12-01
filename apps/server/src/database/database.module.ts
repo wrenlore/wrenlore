@@ -44,7 +44,7 @@ import { InstanceSettingRepo } from './repos/instance-setting/instance-setting.r
               types: {
                 bigint: {
                   to: 20,
-                  from: [20, 1700],
+                  from: [20],
                   serialize: (value: number) => value.toString(),
                   parse: (value: string) => Number.parseInt(value),
                 },

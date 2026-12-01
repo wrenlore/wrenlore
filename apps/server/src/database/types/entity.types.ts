@@ -29,6 +29,13 @@ import {
   AiTaskRoutes as _AiTaskRoutes,
   Watchers,
   Audit as _Audit,
+  Collections,
+  CollectionRecords,
+  CollectionProperties,
+  CollectionPropertyOptions,
+  CollectionValues,
+  CollectionViews,
+  CollectionEvents,
 } from './db';
 import { PageEmbeddings } from '@wrenlore/db/types/embeddings.types';
 
@@ -83,6 +90,39 @@ export type UpdatableGroupUser = Updateable<Omit<GroupUsers, 'id'>>;
 export type Page = Selectable<Pages>;
 export type InsertablePage = Insertable<Pages>;
 export type UpdatablePage = Updateable<Omit<Pages, 'id'>>;
+
+// Collection
+export type Collection = Selectable<Collections>;
+export type InsertableCollection = Insertable<Collections>;
+export type UpdatableCollection = Updateable<Omit<Collections, 'id'>>;
+
+export type CollectionRecord = Selectable<CollectionRecords>;
+export type InsertableCollectionRecord = Insertable<CollectionRecords>;
+export type UpdatableCollectionRecord = Updateable<CollectionRecords>;
+
+export type CollectionProperty = Selectable<CollectionProperties>;
+export type InsertableCollectionProperty = Insertable<CollectionProperties>;
+export type UpdatableCollectionProperty = Updateable<
+  Omit<CollectionProperties, 'id'>
+>;
+
+export type CollectionPropertyOption = Selectable<CollectionPropertyOptions>;
+export type InsertableCollectionPropertyOption =
+  Insertable<CollectionPropertyOptions>;
+export type UpdatableCollectionPropertyOption = Updateable<
+  Omit<CollectionPropertyOptions, 'id'>
+>;
+
+export type CollectionValue = Selectable<CollectionValues>;
+export type InsertableCollectionValue = Insertable<CollectionValues>;
+export type UpdatableCollectionValue = Updateable<Omit<CollectionValues, 'id'>>;
+
+export type CollectionView = Selectable<CollectionViews>;
+export type InsertableCollectionView = Insertable<CollectionViews>;
+export type UpdatableCollectionView = Updateable<Omit<CollectionViews, 'id'>>;
+
+export type CollectionEvent = Selectable<CollectionEvents>;
+export type InsertableCollectionEvent = Insertable<CollectionEvents>;
 
 // PageHistory
 export type PageHistory = Selectable<History>;

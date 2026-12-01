@@ -1,0 +1,84 @@
+import {
+  parseCollectionViewDefinition,
+  type CollectionPropertyType,
+} from './collection.types';
+
+const propertyId = '019ae890-0000-7000-8000-000000000001';
+
+function validDefinition() {
+  return {
+    definitionVersion: 1,
+    layout: 'table',
+    visibleColumns: [{ kind: 'title' }, { kind: 'property', propertyId }],
+    columnConfig: { title: { width: 280 } },
+    filters: [],
+    sorts: [],
+    pageSize: 50,
+    extensions: { 'example.future': { preserved: true } },
+  };
+}
+
+describe('Collection view definitions', () => {
+  const properties = new Map<string, CollectionPropertyType>([
+    [propertyId, 'number'],
+  ]);
+
+  it('accepts a tagged Title/property definition and keeps extensions', () => {
+    const parsed = parseCollectionViewDefinition(validDefinition(), properties);
+    expect(parsed.extensions).toEqual({
+      'example.future': { preserved: true },
+    });
+  });
+
+  it('rejects unknown newer versions visibly', () => {
+    expect(() =>
+      parseCollectionViewDefinition(
+        { ...validDefinition(), definitionVersion: 2 },
+        properties,
+      ),
+    ).toThrow('Unsupported Collection view definition version: 2');
+  });
+
+  it('requires the virtual Title column', () => {
+    expect(() =>
+      parseCollectionViewDefinition(
+        {
+          ...validDefinition(),
+          visibleColumns: [{ kind: 'property', propertyId }],
+        },
+        properties,
+      ),
+    ).toThrow('virtual Title');
+  });
+
+  it('rejects a foreign property reference', () => {
+    expect(() =>
+      parseCollectionViewDefinition(validDefinition(), new Map()),
+    ).toThrow('does not belong');
+  });
+
+  it('limits sorts and requires Select/Status grouping', () => {
+    expect(() =>
+      parseCollectionViewDefinition(
+        {
+          ...validDefinition(),
+          group: { kind: 'property', propertyId },
+        },
+        properties,
+      ),
+    ).toThrow('Grouping requires');
+
+    expect(() =>
+      parseCollectionViewDefinition(
+        {
+          ...validDefinition(),
+          sorts: Array.from({ length: 4 }, () => ({
+            field: { kind: 'title' },
+            direction: 'asc',
+          })),
+        },
+        properties,
+      ),
+    ).toThrow();
+  });
+});
