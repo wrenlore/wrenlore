@@ -97,6 +97,40 @@ describe('Collection view definitions', () => {
     ).toThrow('does not belong');
   });
 
+  it('validates creation defaults against Collection property IDs and types', () => {
+    expect(
+      parseCollectionViewDefinition(
+        {
+          ...validDefinition(),
+          creationDefaults: { [propertyId]: '12.50' },
+        },
+        properties,
+      ).creationDefaults,
+    ).toEqual({ [propertyId]: '12.50' });
+
+    expect(() =>
+      parseCollectionViewDefinition(
+        {
+          ...validDefinition(),
+          creationDefaults: {
+            '019ae890-0000-7000-8000-000000000099': '12.50',
+          },
+        },
+        properties,
+      ),
+    ).toThrow('does not belong');
+
+    expect(() =>
+      parseCollectionViewDefinition(
+        {
+          ...validDefinition(),
+          creationDefaults: { [propertyId]: 'twelve' },
+        },
+        properties,
+      ),
+    ).toThrow('not valid for number');
+  });
+
   it('limits sorts and requires Select/Status grouping', () => {
     expect(() =>
       parseCollectionViewDefinition(

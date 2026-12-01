@@ -12,6 +12,7 @@ import { CollectionService } from './collection.service';
 jest.mock('../page/services/page.service', () => ({
   PageService: class PageService {},
 }));
+jest.setTimeout(30_000);
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const postgresModule = require('postgres');
@@ -549,6 +550,36 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
 
     const view = collection.views[0];
+    await expect(
+      service.updateView(
+        {
+          viewId: view.id,
+          expectedRevision: 2,
+          name: 'Invalid numeric default',
+          definition: {
+            ...view.definition,
+            creationDefaults: { [estimate.id]: 'twelve' },
+          },
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.updateView(
+        {
+          viewId: view.id,
+          expectedRevision: 2,
+          name: 'Unknown option default',
+          definition: {
+            ...view.definition,
+            creationDefaults: {
+              [priority.id]: '019ae890-0000-7000-8000-000000000099',
+            },
+          },
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
     const updatedView = await service.updateView(
       {
         viewId: view.id,
@@ -817,6 +848,40 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     expect(
       ownerEvents.some((event) => event.recordPageId === third.page.id),
     ).toBe(true);
+
+    const orphanedRecord = await service.createRecord(
+      {
+        collectionId: collection.id,
+        title: 'Orphaned secret history',
+        initialValues: { [estimate.id]: '999999' },
+      },
+      owner,
+    );
+    const orphanedEvent = await db
+      .selectFrom('collectionEvents')
+      .select(['id', 'recordPageId'])
+      .where('collectionId', '=', collection.id)
+      .where('recordPageId', '=', orphanedRecord.page.id)
+      .where('operation', '=', 'record.created')
+      .executeTakeFirstOrThrow();
+    await db
+      .deleteFrom('pages')
+      .where('id', '=', orphanedRecord.page.id)
+      .execute();
+    expect(
+      await db
+        .selectFrom('collectionEvents')
+        .select('recordPageId')
+        .where('id', '=', orphanedEvent.id)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ recordPageId: null });
+    const deniedAfterPermanentDelete = await service.events(
+      { collectionId: collection.id, limit: 100 },
+      deniedUser,
+    );
+    expect(
+      deniedAfterPermanentDelete.some((event) => event.id === orphanedEvent.id),
+    ).toBe(false);
 
     await service.setValue(
       {

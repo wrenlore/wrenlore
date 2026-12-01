@@ -513,6 +513,7 @@ describe('PageService page permissions', () => {
         .mockResolvedValue([
           { id: collectionPage.id },
           { id: 'record-page-id' },
+          { id: 'nested-record-page-id' },
         ]),
     };
     const eventInsert = {
@@ -521,6 +522,7 @@ describe('PageService page permissions', () => {
     };
     const trx = {
       selectFrom: jest.fn().mockReturnValue(select),
+      withRecursive: jest.fn().mockReturnThis(),
       updateTable: jest.fn((table) =>
         table === 'pages' ? pagesUpdate : collectionUpdate,
       ),
@@ -555,6 +557,10 @@ describe('PageService page permissions', () => {
 
     expect(pageRepo.restorePage).not.toHaveBeenCalled();
     expect(trx.updateTable).toHaveBeenCalledWith('collections');
+    expect(trx.withRecursive).toHaveBeenCalledWith(
+      'descendants',
+      expect.any(Function),
+    );
     expect(trx.updateTable).toHaveBeenCalledWith('pages');
     expect(eventInsert.values).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -565,7 +571,7 @@ describe('PageService page permissions', () => {
       }),
     );
     expect(eventEmitter.emit).toHaveBeenCalledWith('page.restored', {
-      pageIds: [collectionPage.id, 'record-page-id'],
+      pageIds: [collectionPage.id, 'record-page-id', 'nested-record-page-id'],
       workspaceId: page.workspaceId,
     });
     expect(ws.emitPageScopedEvent).toHaveBeenCalledWith(

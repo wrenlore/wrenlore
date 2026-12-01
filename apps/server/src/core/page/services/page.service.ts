@@ -1164,11 +1164,25 @@ export class PageService {
           .where('id', '=', collection.id)
           .execute();
         const restoredPages = await trx
+          .withRecursive('descendants', (db) =>
+            db
+              .selectFrom('pages')
+              .select('id')
+              .where('id', '=', page.id)
+              .unionAll((exp) =>
+                exp
+                  .selectFrom('pages as child')
+                  .innerJoin(
+                    'descendants as parent',
+                    'child.parentPageId',
+                    'parent.id',
+                  )
+                  .select('child.id'),
+              ),
+          )
           .updateTable('pages')
           .set({ deletedAt: null, deletedById: null, updatedAt: new Date() })
-          .where((eb) =>
-            eb.or([eb('id', '=', page.id), eb('parentPageId', '=', page.id)]),
-          )
+          .where('id', 'in', (eb) => eb.selectFrom('descendants').select('id'))
           .where('deletedAt', '=', collection.archivedAt)
           .returning('id')
           .execute();

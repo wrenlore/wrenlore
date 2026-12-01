@@ -158,6 +158,13 @@ export function parseCollectionViewDefinition(
       ...parsed.sorts.map((sort) => sort.field),
       ...parsed.summaries.map((summary) => summary.field),
       ...(parsed.group ? [parsed.group] : []),
+      ...Object.keys(parsed.creationDefaults ?? {}).map(
+        (propertyId) =>
+          ({
+            kind: 'property',
+            propertyId,
+          }) as const,
+      ),
     ];
     for (const reference of references) {
       if (
@@ -173,6 +180,39 @@ export function parseCollectionViewDefinition(
       const type = properties.get(parsed.group.propertyId);
       if (type !== 'select' && type !== 'status') {
         throw new Error('Grouping requires a Select or Status property');
+      }
+    }
+    for (const [propertyId, value] of Object.entries(
+      parsed.creationDefaults ?? {},
+    )) {
+      if (value === null) continue;
+      const type = properties.get(propertyId);
+      let valid = false;
+      if (type === 'text') {
+        valid = typeof value === 'string';
+      } else if (type === 'number') {
+        valid =
+          (typeof value === 'string' || typeof value === 'number') &&
+          /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(value).trim());
+      } else if (type === 'date') {
+        if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+          const date = new Date(value + 'T00:00:00.000Z');
+          valid =
+            !Number.isNaN(date.valueOf()) &&
+            date.toISOString().slice(0, 10) === value;
+        }
+      } else if (type === 'select' || type === 'status' || type === 'person') {
+        valid =
+          typeof value === 'string' &&
+          z.string().uuid().safeParse(value).success;
+      }
+      if (!valid) {
+        throw new Error(
+          'Creation default for property ' +
+            propertyId +
+            ' is not valid for ' +
+            String(type),
+        );
       }
     }
     const summaryKeys = parsed.summaries.map((summary) =>

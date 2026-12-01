@@ -1466,6 +1466,28 @@ export class CollectionService {
       if (Number(view.revision) !== dto.expectedRevision) {
         throw this.revisionConflict('COLLECTION_VIEW_CONFLICT', view, dto);
       }
+      const creationDefaults = Object.entries(
+        definition.creationDefaults ?? {},
+      ).sort(([left], [right]) => left.localeCompare(right));
+      for (const [propertyId, value] of creationDefaults) {
+        const property = await this.collections.findProperty(
+          propertyId,
+          trx,
+          true,
+        );
+        if (
+          !property ||
+          property.archivedAt ||
+          property.collectionId !== view.collectionId
+        ) {
+          throw new BadRequestException(
+            'Creation default property does not belong to this Collection',
+          );
+        }
+        if (value !== null) {
+          await this.normalizeValue(property, value, trx);
+        }
+      }
       const next = await trx
         .updateTable('collectionViews')
         .set({
@@ -1804,8 +1826,20 @@ export class CollectionService {
       .where('e.collectionId', '=', dto.collectionId)
       .where((eb) =>
         eb.or([
-          eb('e.recordPageId', 'is', null),
-          this.authorizedPagePredicate(user.id),
+          eb.and([
+            eb('e.recordPageId', 'is', null),
+            eb.or([
+              eb('e.operation', 'like', 'collection.%'),
+              eb('e.operation', 'like', 'property.%'),
+              eb('e.operation', 'like', 'option.%'),
+              eb('e.operation', 'like', 'view.%'),
+              eb('e.operation', 'like', 'import.%'),
+            ]),
+          ]),
+          eb.and([
+            eb('e.recordPageId', 'is not', null),
+            this.authorizedPagePredicate(user.id),
+          ]),
         ]),
       )
       .orderBy('e.createdAt', 'desc')
