@@ -1,0 +1,169 @@
+.collection {
+  padding: 8px 24px 24px;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  min-height: 36px;
+}
+
+.groupSummary {
+  max-width: 420px;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+
+.tableFrame {
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  overflow: hidden;
+  background: var(--mantine-color-body);
+}
+
+.headerRow,
+.dataRow {
+  display: grid;
+  min-width: max-content;
+}
+
+.headerRow {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-default-hover);
+  height: 38px;
+}
+
+.headerCell,
+.dataCell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 10px;
+  border-right: 1px solid var(--mantine-color-default-border);
+}
+
+.headerCell:last-child,
+.dataCell:last-child {
+  border-right: 0;
+  justify-content: center;
+}
+
+.headerCell {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+}
+
+.fieldButton {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.fieldButton:hover {
+  color: var(--mantine-color-text);
+}
+
+.viewport {
+  position: relative;
+  overflow: auto;
+  height: min(62vh, 680px);
+  min-height: 340px;
+}
+
+.rowCanvas {
+  position: relative;
+  min-width: max-content;
+}
+
+.dataRow,
+.loadingRow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 42px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+}
+
+.recordProperties {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 20px;
+  margin: 0 auto 20px;
+  padding: 0 96px;
+  max-width: 1080px;
+}
+
+.recordProperty {
+  min-width: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.dataRow:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.dataCell :global(.mantine-Input-input) {
+  min-height: 38px;
+  padding-left: 0;
+  padding-right: 0;
+  border-radius: 0;
+}
+
+.dataCell :global(.mantine-Input-input:focus) {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.titleCell {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.titleCell > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.state,
+.empty {
+  display: flex;
+  min-height: 220px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loadingRow {
+  background: var(--mantine-color-default-hover);
+  opacity: 0.35;
+}
+
+@media (max-width: 48em) {
+  .collection {
+    padding: 8px 12px 16px;
+  }
+
+  .toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .recordProperties {
+    padding: 0 24px;
+  }
+}

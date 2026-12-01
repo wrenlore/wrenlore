@@ -2,6 +2,7 @@ import { ISpace } from "@/features/space/types/space.types.ts";
 
 export interface IPage {
   id: string;
+  kind: "document" | "collection" | "collection_record";
   slugId: string;
   title: string;
   content: string;

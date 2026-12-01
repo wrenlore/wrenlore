@@ -15,4 +15,5 @@ export enum EventName {
   WORKSPACE_CREATED = 'workspace.created',
   WORKSPACE_UPDATED = 'workspace.updated',
   WORKSPACE_DELETED = 'workspace.deleted',
+  COLLECTION_INVALIDATED = 'collection.invalidated',
 }

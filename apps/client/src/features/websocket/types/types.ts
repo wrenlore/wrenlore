@@ -85,6 +85,15 @@ export type RefetchRootTreeNodeEvent = {
   spaceId: string;
 };
 
+export type CollectionInvalidatedEvent = {
+  operation: "collectionInvalidated";
+  collectionId: string;
+  recordPageId?: string;
+  schemaRevision?: number;
+  titleRevision?: number;
+  reason: string;
+};
+
 export type WebSocketEvent =
   | InvalidateEvent
   | CommentCreatedEvent
@@ -96,4 +105,5 @@ export type WebSocketEvent =
   | AddTreeNodeEvent
   | MoveTreeNodeEvent
   | DeleteTreeNodeEvent
-  | RefetchRootTreeNodeEvent;
+  | RefetchRootTreeNodeEvent
+  | CollectionInvalidatedEvent;

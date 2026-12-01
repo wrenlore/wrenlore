@@ -19,6 +19,11 @@ export class CollectionIdDto {
   collectionId: string;
 }
 
+export class CollectionPageDto {
+  @IsUUID()
+  pageId: string;
+}
+
 export class CreateCollectionDto {
   @IsString()
   @MaxLength(255)
@@ -44,7 +49,20 @@ export class ArchiveCollectionDto extends CollectionIdDto {
   expectedSchemaRevision: number;
 }
 
+export class RestoreCollectionDto extends CollectionIdDto {
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedSchemaRevision: number;
+}
+
 export class CreateRecordDto extends CollectionIdDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedSchemaRevision?: number;
+
   @IsOptional()
   @IsString()
   @MaxLength(255)
@@ -56,6 +74,11 @@ export class CreateRecordDto extends CollectionIdDto {
 }
 
 export class CreatePropertyDto extends CollectionIdDto {
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedSchemaRevision: number;
+
   @IsString()
   @MaxLength(255)
   name: string;
@@ -99,6 +122,11 @@ export class CreateOptionDto {
   @IsUUID()
   propertyId: string;
 
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedPropertyRevision: number;
+
   @IsString()
   @MaxLength(255)
   name: string;
@@ -114,6 +142,36 @@ export class CreateOptionDto {
   @IsOptional()
   @IsIn(['not_started', 'in_progress', 'complete'])
   statusGroup?: 'not_started' | 'in_progress' | 'complete';
+}
+
+export class ArchivePropertyDto {
+  @IsUUID()
+  propertyId: string;
+
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedRevision: number;
+}
+
+export class ArchiveOptionDto {
+  @IsUUID()
+  optionId: string;
+
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedRevision: number;
+}
+
+export class ArchiveRecordDto extends CollectionIdDto {
+  @IsUUID()
+  recordPageId: string;
+}
+
+export class RestoreRecordDto extends CollectionIdDto {
+  @IsUUID()
+  recordPageId: string;
 }
 
 export class UpdateOptionDto {

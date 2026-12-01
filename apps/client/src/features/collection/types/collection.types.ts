@@ -1,3 +1,5 @@
+import type { IPage } from "@/features/page/types/page.types";
+
 export type CollectionPropertyType =
   | "text"
   | "number"
@@ -24,6 +26,92 @@ export type CollectionCellState =
       revision: number;
     };
 
+export interface CollectionPropertyOption {
+  id: string;
+  propertyId: string;
+  name: string;
+  color?: string | null;
+  position: string;
+  statusGroup?: "not_started" | "in_progress" | "complete" | null;
+  revision: number;
+  archivedAt?: string | null;
+}
+
+export interface CollectionProperty {
+  id: string;
+  collectionId: string;
+  name: string;
+  type: CollectionPropertyType;
+  config: Record<string, unknown>;
+  position: string;
+  revision: number;
+  options: CollectionPropertyOption[];
+}
+
+export interface CollectionFilter {
+  field: CollectionFieldReference;
+  operator:
+    | "equals"
+    | "not_equals"
+    | "contains"
+    | "starts_with"
+    | "greater_than"
+    | "greater_than_or_equal"
+    | "less_than"
+    | "less_than_or_equal"
+    | "is_empty"
+    | "is_not_empty";
+  value?: string | number | boolean;
+}
+
+export interface CollectionSort {
+  field: CollectionFieldReference;
+  direction: "asc" | "desc";
+}
+
+export interface CollectionViewDefinition {
+  definitionVersion: 1;
+  layout: "table";
+  visibleColumns: CollectionFieldReference[];
+  columnConfig: Record<string, { width?: number }>;
+  filters: CollectionFilter[];
+  sorts: CollectionSort[];
+  group?: { kind: "property"; propertyId: string };
+  pageSize: number;
+  creationDefaults?: Record<string, string | number | null>;
+  extensions?: Record<string, unknown>;
+}
+
+export interface CollectionView {
+  id: string;
+  collectionId: string;
+  name: string;
+  layout: "table";
+  position: string;
+  revision: number;
+  definition: CollectionViewDefinition;
+}
+
+export interface CollectionPerson {
+  id: string;
+  name?: string | null;
+  email: string;
+  avatarUrl?: string | null;
+}
+
+export interface CollectionInfo {
+  id: string;
+  pageId: string;
+  workspaceId: string;
+  spaceId: string;
+  schemaRevision: number;
+  page: IPage;
+  permissions: { canEdit: boolean };
+  people: CollectionPerson[];
+  properties: CollectionProperty[];
+  views: CollectionView[];
+}
+
 export interface CollectionResultRow {
   pageId: string;
   slugId: string;
@@ -31,4 +119,36 @@ export interface CollectionResultRow {
   titleRevision: number;
   canEdit: boolean;
   values: Record<string, CollectionCellState>;
+}
+
+export interface CollectionQueryResult {
+  collectionId: string;
+  schemaRevision: number;
+  viewId: string;
+  viewRevision: number;
+  rows: CollectionResultRow[];
+  nextCursor: string | null;
+  total: number;
+  groups?: Array<{ key: string | null; count: number }>;
+}
+
+export interface CollectionRecordInfo {
+  collection: CollectionInfo;
+  record: CollectionResultRow;
+}
+
+export interface CreateCollectionInput {
+  title: string;
+  spaceId: string;
+  parentPageId?: string;
+  description?: string;
+}
+
+export interface SetCollectionValueInput {
+  collectionId: string;
+  recordPageId: string;
+  propertyId: string;
+  expectedRevision: number;
+  value?: unknown;
+  clear?: boolean;
 }

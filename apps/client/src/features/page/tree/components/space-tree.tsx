@@ -29,6 +29,7 @@ import {
   IconPlus,
   IconPointFilled,
   IconTrash,
+  IconTable,
 } from "@tabler/icons-react";
 import {
   appendNodeChildrenAtom,
@@ -419,6 +420,8 @@ function Node({ node, style, dragHandle, tree }: NodeRendererProps<any>) {
             icon={
               node.data.icon ? (
                 node.data.icon
+              ) : node.data.kind === "collection" ? (
+                <IconTable size="18" />
               ) : (
                 <IconFileDescription size="18" />
               )
@@ -435,13 +438,15 @@ function Node({ node, style, dragHandle, tree }: NodeRendererProps<any>) {
         <div className={classes.actions}>
           <NodeMenu node={node} treeApi={tree} spaceId={node.data.spaceId} />
 
-          {tree.props.disableEdit !== true && node.data.canEdit !== false && (
-            <CreateNode
-              node={node}
-              treeApi={tree}
-              onExpandTree={() => handleLoadChildren(node)}
-            />
-          )}
+          {tree.props.disableEdit !== true &&
+            node.data.canEdit !== false &&
+            node.data.kind !== "collection" && (
+              <CreateNode
+                node={node}
+                treeApi={tree}
+                onExpandTree={() => handleLoadChildren(node)}
+              />
+            )}
         </div>
       </Box>
     </>
@@ -608,19 +613,22 @@ function NodeMenu({ node, treeApi, spaceId }: NodeMenuProps) {
             {t("Copy link")}
           </Menu.Item>
 
-          <Menu.Item
-            leftSection={<IconFileExport size={16} />}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              openExportModal();
-            }}
-          >
-            {t("Export page")}
-          </Menu.Item>
+          {node.data.kind !== "collection" && (
+            <Menu.Item
+              leftSection={<IconFileExport size={16} />}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openExportModal();
+              }}
+            >
+              {t("Export page")}
+            </Menu.Item>
+          )}
 
           {treeApi.props.disableEdit !== true &&
-            node.data.canEdit !== false && (
+            node.data.canEdit !== false &&
+            node.data.kind !== "collection" && (
               <>
                 <Menu.Item
                   leftSection={<IconCopy size={16} />}

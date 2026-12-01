@@ -1,0 +1,182 @@
+import { ActionIcon, Select, TextInput, Tooltip } from "@mantine/core";
+import { IconExternalLink, IconX } from "@tabler/icons-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { buildPageUrl } from "@/features/page/page.utils";
+import type {
+  CollectionCellState,
+  CollectionInfo,
+  CollectionProperty,
+  CollectionResultRow,
+} from "../types/collection.types";
+import {
+  useSetCollectionTitle,
+  useSetCollectionValue,
+} from "../queries/collection-query";
+import classes from "./collection.module.css";
+
+function currentValue(cell: CollectionCellState | undefined) {
+  return cell?.state === "set" ? cell.value : "";
+}
+
+interface TitleCellProps {
+  collection: CollectionInfo;
+  row: CollectionResultRow;
+  spaceSlug: string;
+}
+
+export function TitleCell({ collection, row, spaceSlug }: TitleCellProps) {
+  const [value, setValue] = useState(row.title);
+  const titleMutation = useSetCollectionTitle(collection.id);
+
+  useEffect(() => setValue(row.title), [row.title]);
+
+  const commit = () => {
+    if (value === row.title) return;
+    titleMutation.mutate({
+      collectionId: collection.id,
+      recordPageId: row.pageId,
+      title: value,
+      expectedRevision: row.titleRevision,
+    });
+  };
+
+  return (
+    <div className={classes.titleCell}>
+      <TextInput
+        variant="unstyled"
+        value={value}
+        disabled={!row.canEdit || titleMutation.isPending}
+        aria-label="Record title"
+        onChange={(event) => setValue(event.currentTarget.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") {
+            setValue(row.title);
+            event.currentTarget.blur();
+          }
+        }}
+      />
+      <Tooltip label="Open record">
+        <ActionIcon
+          component={Link}
+          to={buildPageUrl(spaceSlug, row.slugId, row.title)}
+          variant="subtle"
+          color="gray"
+          size="sm"
+          aria-label={`Open ${row.title || "record"}`}
+        >
+          <IconExternalLink size={15} />
+        </ActionIcon>
+      </Tooltip>
+    </div>
+  );
+}
+
+interface ValueCellProps {
+  collection: CollectionInfo;
+  property: CollectionProperty;
+  row: CollectionResultRow;
+}
+
+export function ValueCell({ collection, property, row }: ValueCellProps) {
+  const cell = row.values[property.id];
+  const initial = currentValue(cell);
+  const [value, setValue] = useState(initial);
+  const mutation = useSetCollectionValue(collection.id);
+  const expectedRevision = cell?.revision ?? 0;
+
+  useEffect(() => setValue(initial), [initial]);
+
+  const save = (next = value, clear = false) => {
+    if (!clear && next === initial) return;
+    mutation.mutate({
+      collectionId: collection.id,
+      recordPageId: row.pageId,
+      propertyId: property.id,
+      expectedRevision,
+      ...(clear ? { clear: true } : { value: next }),
+    });
+  };
+
+  const disabled = !row.canEdit || mutation.isPending;
+  const clearButton =
+    cell?.state === "set" ? (
+      <Tooltip label="Clear value">
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="sm"
+          aria-label={`Clear ${property.name}`}
+          disabled={disabled}
+          onClick={() => save("", true)}
+        >
+          <IconX size={14} />
+        </ActionIcon>
+      </Tooltip>
+    ) : undefined;
+
+  if (property.type === "select" || property.type === "status") {
+    const data = property.options.map((option) => ({
+      value: option.id,
+      label: option.archivedAt ? `${option.name} (archived)` : option.name,
+      disabled: Boolean(option.archivedAt),
+    }));
+    return (
+      <Select
+        variant="unstyled"
+        searchable
+        clearable
+        data={data}
+        value={cell?.state === "set" ? cell.value : null}
+        disabled={disabled}
+        aria-label={property.name}
+        placeholder="Empty"
+        onChange={(next) => save(next ?? "", next === null)}
+      />
+    );
+  }
+
+  if (property.type === "person") {
+    const data = collection.people.map((person) => ({
+      value: person.id,
+      label: person.name || person.email,
+    }));
+    return (
+      <Select
+        variant="unstyled"
+        searchable
+        clearable
+        data={data}
+        value={cell?.state === "set" ? cell.value : null}
+        disabled={disabled}
+        aria-label={property.name}
+        placeholder="Empty"
+        onChange={(next) => save(next ?? "", next === null)}
+      />
+    );
+  }
+
+  return (
+    <TextInput
+      variant="unstyled"
+      type={property.type === "date" ? "date" : "text"}
+      inputMode={property.type === "number" ? "decimal" : undefined}
+      value={value}
+      disabled={disabled}
+      aria-label={property.name}
+      placeholder={cell?.state === "cleared" ? "Cleared" : "Empty"}
+      rightSection={clearButton}
+      onChange={(event) => setValue(event.currentTarget.value)}
+      onBlur={() => save(value, property.type !== "text" && value === "")}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Escape") {
+          setValue(initial);
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}

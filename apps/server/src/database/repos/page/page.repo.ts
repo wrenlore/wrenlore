@@ -425,6 +425,7 @@ export class PageRepo {
       )
       .whereRef('child.parentPageId', '=', 'pages.id')
       .where('child.deletedAt', 'is', null)
+      .where('child.kind', '!=', 'collection_record')
       .limit(1)
       .as('hasChildren');
   }

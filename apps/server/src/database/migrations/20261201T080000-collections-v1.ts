@@ -215,7 +215,10 @@ export async function up(db: Kysely<any>): Promise<void> {
     .addColumn('date_value', 'date')
     .addColumn('option_id', 'uuid')
     .addColumn('person_user_id', 'uuid', (col) =>
-      col.references('users.id').onDelete('set null'),
+      // Users are soft-deleted in normal operation. A hard delete only happens
+      // as part of destructive workspace cleanup, where retaining an invalid
+      // `is_set` person cell would violate the typed payload invariant.
+      col.references('users.id').onDelete('cascade'),
     )
     .addColumn('revision', 'bigint', (col) => col.notNull())
     .addColumn('updated_by_id', 'uuid', (col) =>

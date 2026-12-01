@@ -14,11 +14,15 @@ jest.mock('../../../common/helpers/prosemirror/utils', () => ({
   removeMarkTypeFromDoc: jest.fn((doc) => doc),
 }));
 
-jest.mock('src/collaboration/collaboration.util', () => ({
-  htmlToJson: jest.fn(),
-  jsonToNode: jest.fn(),
-  jsonToText: jest.fn(() => ''),
-}), { virtual: true });
+jest.mock(
+  'src/collaboration/collaboration.util',
+  () => ({
+    htmlToJson: jest.fn(),
+    jsonToNode: jest.fn(),
+    jsonToText: jest.fn(() => ''),
+  }),
+  { virtual: true },
+);
 
 jest.mock('../../../collaboration/collaboration.gateway', () => ({
   CollaborationGateway: class CollaborationGateway {},
@@ -142,23 +146,25 @@ describe('PageService page permissions', () => {
       meta: {},
     });
     pagePermissionRepo.hasRestrictedPagesInSpace.mockResolvedValue(true);
-    pagePermissionRepo.filterAccessiblePageIdsWithPermissions.mockResolvedValue([
-      {
-        id: 'reader-page-id',
-        canEdit: false,
-        hasAnyRestriction: true,
-      },
-      {
-        id: 'writer-page-id',
-        canEdit: true,
-        hasAnyRestriction: true,
-      },
-      {
-        id: 'unrestricted-page-id',
-        canEdit: true,
-        hasAnyRestriction: false,
-      },
-    ]);
+    pagePermissionRepo.filterAccessiblePageIdsWithPermissions.mockResolvedValue(
+      [
+        {
+          id: 'reader-page-id',
+          canEdit: false,
+          hasAnyRestriction: true,
+        },
+        {
+          id: 'writer-page-id',
+          canEdit: true,
+          hasAnyRestriction: true,
+        },
+        {
+          id: 'unrestricted-page-id',
+          canEdit: true,
+          hasAnyRestriction: false,
+        },
+      ],
+    );
 
     const result = await service.getSidebarPages(
       'space-id',
@@ -173,5 +179,103 @@ describe('PageService page permissions', () => {
       { id: 'reader-page-id', hasChildren: false, canEdit: false },
       { id: 'writer-page-id', hasChildren: false, canEdit: true },
     ]);
+  });
+
+  it('uses the same title revision and invalidation path for a record page header edit', async () => {
+    const current = {
+      ...page,
+      kind: 'collection_record',
+      parentPageId: 'collection-page-id',
+      title: 'Before',
+      icon: null,
+      contributorIds: [],
+    } as any;
+    const updated = { ...current, title: 'After' } as any;
+    const recordUpdate = {
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      returning: jest.fn().mockReturnThis(),
+      executeTakeFirst: jest.fn().mockResolvedValue({
+        collectionId: 'collection-id',
+        titleRevision: '4',
+      }),
+    };
+    const eventInsert = {
+      values: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue(undefined),
+    };
+    const trx = {
+      updateTable: jest.fn().mockReturnValue(recordUpdate),
+      insertInto: jest.fn().mockReturnValue(eventInsert),
+    };
+    const db = {
+      transaction: jest.fn().mockReturnValue({
+        execute: jest.fn((callback) => callback(trx)),
+      }),
+    };
+    const pageRepo = {
+      findById: jest
+        .fn()
+        .mockResolvedValueOnce(current)
+        .mockResolvedValueOnce(updated),
+      updatePage: jest.fn().mockResolvedValue(undefined),
+    };
+    const pageHistory = {
+      scheduleHistory: jest.fn().mockResolvedValue(undefined),
+    };
+    const queue = { add: jest.fn().mockResolvedValue(undefined) };
+    const ws = { emitPageScopedEvent: jest.fn().mockResolvedValue(undefined) };
+    const service = new PageService(
+      pageRepo as any,
+      {} as any,
+      {} as any,
+      db as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      queue as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      pageHistory as any,
+      ws as any,
+    );
+
+    const result = await service.update(
+      current,
+      { pageId: current.id, title: 'After' },
+      authUser,
+    );
+
+    expect(result).toBe(updated);
+    expect(pageRepo.updatePage).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'After', lastUpdatedById: authUser.id }),
+      current.id,
+      trx,
+    );
+    expect(trx.updateTable).toHaveBeenCalledWith('collectionRecords');
+    expect(eventInsert.values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collectionId: 'collection-id',
+        recordPageId: current.id,
+        operation: 'title.updated',
+        baseRevision: 3,
+        committedRevision: '4',
+      }),
+    );
+    expect(pageHistory.scheduleHistory).toHaveBeenCalledWith(
+      current,
+      [authUser.id],
+      trx,
+    );
+    expect(ws.emitPageScopedEvent).toHaveBeenCalledWith(
+      current.spaceId,
+      current.parentPageId,
+      expect.objectContaining({
+        collectionId: 'collection-id',
+        recordPageId: current.id,
+        titleRevision: 4,
+      }),
+    );
   });
 });

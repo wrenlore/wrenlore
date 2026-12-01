@@ -1,0 +1,545 @@
+/**
+ * Opt-in integration coverage against a migrated PostgreSQL database.
+ *
+ * COLLECTION_INTEGRATION_DB=postgresql://... \
+ *   pnpm --filter ./apps/server test --runInBand collection.integration
+ */
+import { CamelCasePlugin, Kysely } from 'kysely';
+import { PostgresJSDialect } from 'kysely-postgres-js';
+import { CollectionRepo } from '@wrenlore/db/repos/collection/collection.repo';
+import { CollectionService } from './collection.service';
+
+jest.mock('../page/services/page.service', () => ({
+  PageService: class PageService {},
+}));
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const postgresModule = require('postgres');
+const postgres = postgresModule.default ?? postgresModule;
+
+const describeIf = process.env.COLLECTION_INTEGRATION_DB
+  ? describe
+  : describe.skip;
+
+describeIf('Collections server vertical with real PostgreSQL', () => {
+  let db: Kysely<any>;
+  let service: CollectionService;
+  let workspace: any;
+  let space: any;
+  let owner: any;
+  let deniedUser: any;
+  let slugCounter = 0;
+
+  beforeAll(async () => {
+    db = new Kysely<any>({
+      dialect: new PostgresJSDialect({
+        postgres: postgres(process.env.COLLECTION_INTEGRATION_DB!),
+      }),
+      plugins: [new CamelCasePlugin()],
+    });
+
+    await db
+      .deleteFrom('workspaces')
+      .where('hostname', '=', 'collections-integration')
+      .execute();
+    workspace = await db
+      .insertInto('workspaces')
+      .values({
+        name: 'Collections integration',
+        hostname: 'collections-integration',
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    owner = await db
+      .insertInto('users')
+      .values({
+        email: 'collections-owner@example.test',
+        name: 'Collections Owner',
+        role: 'owner',
+        workspaceId: workspace.id,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    deniedUser = await db
+      .insertInto('users')
+      .values({
+        email: 'collections-denied@example.test',
+        name: 'Denied Reader',
+        role: 'member',
+        workspaceId: workspace.id,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    space = await db
+      .insertInto('spaces')
+      .values({
+        name: 'Collections',
+        slug: 'collections-integration',
+        creatorId: owner.id,
+        workspaceId: workspace.id,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    const pageRepo = {
+      findById: async (pageId: string, opts?: { trx?: Kysely<any> }) => {
+        const database = opts?.trx ?? db;
+        return database
+          .selectFrom('pages')
+          .selectAll()
+          .where('id', '=', pageId)
+          .executeTakeFirst();
+      },
+      updatePage: async (data: any, pageId: string, trx?: Kysely<any>) =>
+        (trx ?? db)
+          .updateTable('pages')
+          .set({ ...data, updatedAt: new Date() })
+          .where('id', '=', pageId)
+          .execute(),
+    };
+    const pageService = {
+      create: async (
+        userId: string,
+        workspaceId: string,
+        dto: any,
+        trx: Kysely<any>,
+        kind: string,
+      ) => {
+        slugCounter += 1;
+        return trx
+          .insertInto('pages')
+          .values({
+            slugId: `collection-test-${slugCounter}`,
+            title: dto.title ?? '',
+            position: `a${slugCounter}`,
+            parentPageId: dto.parentPageId ?? null,
+            spaceId: dto.spaceId,
+            creatorId: userId,
+            workspaceId,
+            lastUpdatedById: userId,
+            kind,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+      },
+      notifyCreated: jest.fn(),
+    };
+    const pageAccess = {
+      validateCanEdit: jest.fn().mockResolvedValue({ hasRestriction: false }),
+      validateCanViewWithPermissions: jest
+        .fn()
+        .mockResolvedValue({ canEdit: true, hasRestriction: false }),
+    };
+    const pagePermissions = {
+      filterAccessiblePageIdsWithPermissions: jest.fn(async (ids: string[]) =>
+        ids.map((id) => ({
+          id,
+          canEdit: true,
+          hasAnyRestriction: false,
+        })),
+      ),
+    };
+    const ability = {
+      createForUser: jest.fn().mockResolvedValue({
+        can: () => true,
+        cannot: () => false,
+      }),
+    };
+    const audit = { log: jest.fn(), logWithContext: jest.fn() };
+    const ws = { emitPageScopedEvent: jest.fn() };
+    const environment = { getAppSecret: () => 'collections-test-secret' };
+
+    service = new CollectionService(
+      db as any,
+      new CollectionRepo(db as any),
+      pageRepo as any,
+      { scheduleHistory: jest.fn() } as any,
+      pagePermissions as any,
+      pageService as any,
+      pageAccess as any,
+      ability as any,
+      ws as any,
+      environment as any,
+      audit as any,
+    );
+  });
+
+  afterAll(async () => {
+    await db.deleteFrom('workspaces').where('id', '=', workspace.id).execute();
+    await db.destroy();
+  });
+
+  it('creates, writes, conflicts, authorizes and paginates page-backed records', async () => {
+    const collection = await service.createCollection(
+      { title: 'Delivery register', spaceId: space.id },
+      owner,
+      workspace,
+    );
+    expect(collection.page.kind).toBe('collection');
+    expect(collection.schemaRevision).toBe(1);
+    expect(collection.views[0].definition.visibleColumns).toEqual([
+      { kind: 'title' },
+    ]);
+    const collectionByPage = await service.getCollectionByPage(
+      collection.page.id,
+      owner,
+    );
+    expect(collectionByPage.id).toBe(collection.id);
+    expect(collectionByPage.people).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: owner.id, name: owner.name }),
+        expect.objectContaining({ id: deniedUser.id, name: deniedUser.name }),
+      ]),
+    );
+
+    const estimate = await service.createProperty(
+      {
+        collectionId: collection.id,
+        expectedSchemaRevision: 1,
+        name: 'Estimate',
+        type: 'number',
+        config: { format: 'plain', scale: 2 },
+      },
+      owner,
+    );
+    const summary = await service.createProperty(
+      {
+        collectionId: collection.id,
+        expectedSchemaRevision: 2,
+        name: 'Summary',
+        type: 'text',
+      },
+      owner,
+    );
+    expect(summary.schemaRevision).toBe(3);
+
+    const priority = await service.createProperty(
+      {
+        collectionId: collection.id,
+        expectedSchemaRevision: 3,
+        name: 'Priority',
+        type: 'select',
+      },
+      owner,
+    );
+    const status = await service.createProperty(
+      {
+        collectionId: collection.id,
+        expectedSchemaRevision: 4,
+        name: 'Status',
+        type: 'status',
+      },
+      owner,
+    );
+    const due = await service.createProperty(
+      {
+        collectionId: collection.id,
+        expectedSchemaRevision: 5,
+        name: 'Due',
+        type: 'date',
+      },
+      owner,
+    );
+    const assignee = await service.createProperty(
+      {
+        collectionId: collection.id,
+        expectedSchemaRevision: 6,
+        name: 'Assignee',
+        type: 'person',
+        config: { allowMultiple: false },
+      },
+      owner,
+    );
+    const high = await service.createOption(
+      {
+        propertyId: priority.id,
+        expectedPropertyRevision: 1,
+        name: 'High',
+        color: 'red',
+      },
+      owner,
+    );
+    const inProgress = await service.createOption(
+      {
+        propertyId: status.id,
+        expectedPropertyRevision: 1,
+        name: 'In progress',
+        color: 'blue',
+        statusGroup: 'in_progress',
+      },
+      owner,
+    );
+    expect(inProgress.schemaRevision).toBe(9);
+
+    const first = await service.createRecord(
+      {
+        collectionId: collection.id,
+        expectedSchemaRevision: 9,
+        title: 'First',
+        initialValues: {
+          [estimate.id]: '12.50',
+          [summary.id]: '',
+          [priority.id]: high.id,
+          [status.id]: inProgress.id,
+          [due.id]: '2027-03-14',
+          [assignee.id]: owner.id,
+        },
+      },
+      owner,
+    );
+    expect(first.page.kind).toBe('collection_record');
+    const recordInfo = await service.getRecordInfo(first.page.id, owner);
+    expect(recordInfo.record).toMatchObject({
+      pageId: first.page.id,
+      title: 'First',
+      titleRevision: 0,
+      canEdit: true,
+    });
+    expect(recordInfo.record.values[estimate.id]).toMatchObject({
+      state: 'set',
+      value: '12.50',
+    });
+
+    const set = await service.setValue(
+      {
+        collectionId: collection.id,
+        recordPageId: first.page.id,
+        propertyId: estimate.id,
+        expectedRevision: 1,
+        value: '13.2500',
+      },
+      owner,
+    );
+    expect(set).toMatchObject({ state: 'set', value: '13.2500', revision: 2 });
+    const cleared = await service.setValue(
+      {
+        collectionId: collection.id,
+        recordPageId: first.page.id,
+        propertyId: estimate.id,
+        expectedRevision: 2,
+        clear: true,
+      },
+      owner,
+    );
+    expect(cleared).toMatchObject({ state: 'cleared', revision: 3 });
+    await expect(
+      service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: first.page.id,
+          propertyId: estimate.id,
+          expectedRevision: 2,
+          value: '99',
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    const reset = await service.setValue(
+      {
+        collectionId: collection.id,
+        recordPageId: first.page.id,
+        propertyId: estimate.id,
+        expectedRevision: 3,
+        value: '14.00',
+      },
+      owner,
+    );
+    expect(reset.revision).toBe(4);
+    await expect(
+      service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: first.page.id,
+          propertyId: due.id,
+          expectedRevision: 1,
+          value: '2027-02-30',
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const renamed = await service.setTitle(
+      {
+        collectionId: collection.id,
+        recordPageId: first.page.id,
+        expectedRevision: 0,
+        title: 'First renamed',
+      },
+      owner,
+    );
+    expect(renamed).toEqual({ value: 'First renamed', revision: 1 });
+
+    const second = await service.createRecord(
+      {
+        collectionId: collection.id,
+        title: 'Second',
+        initialValues: { [estimate.id]: '2' },
+      },
+      owner,
+    );
+    const third = await service.createRecord(
+      {
+        collectionId: collection.id,
+        title: 'Third',
+        initialValues: { [estimate.id]: '100' },
+      },
+      owner,
+    );
+
+    const view = collection.views[0];
+    const updatedView = await service.updateView(
+      {
+        viewId: view.id,
+        expectedRevision: 1,
+        name: 'By estimate',
+        definition: {
+          ...view.definition,
+          visibleColumns: [
+            { kind: 'title' },
+            { kind: 'property', propertyId: estimate.id },
+          ],
+          sorts: [
+            {
+              field: { kind: 'property', propertyId: estimate.id },
+              direction: 'asc',
+            },
+          ],
+        },
+      },
+      owner,
+    );
+    expect(updatedView.revision).toBe(2);
+
+    const page1 = await service.query(
+      { collectionId: collection.id, viewId: view.id, limit: 1 },
+      owner,
+    );
+    expect(page1.total).toBe(3);
+    expect(page1.rows.map((row) => row.pageId)).toEqual([second.page.id]);
+    expect(page1.nextCursor).toBeTruthy();
+    const complete = await service.query(
+      { collectionId: collection.id, viewId: view.id, limit: 100 },
+      owner,
+    );
+    const firstResult = complete.rows.find(
+      (row) => row.pageId === first.page.id,
+    )!;
+    expect(firstResult.values[summary.id]).toMatchObject({
+      state: 'set',
+      value: '',
+    });
+    expect(firstResult.values[priority.id]).toMatchObject({
+      state: 'set',
+      value: high.id,
+    });
+    expect(firstResult.values[status.id]).toMatchObject({
+      state: 'set',
+      value: inProgress.id,
+    });
+    expect(firstResult.values[due.id]).toMatchObject({
+      state: 'set',
+      value: '2027-03-14',
+    });
+    expect(firstResult.values[assignee.id]).toMatchObject({
+      state: 'set',
+      value: owner.id,
+    });
+    const page2 = await service.query(
+      {
+        collectionId: collection.id,
+        viewId: view.id,
+        limit: 1,
+        cursor: page1.nextCursor!,
+      },
+      owner,
+    );
+    expect(page2.rows.map((row) => row.pageId)).toEqual([first.page.id]);
+
+    const access = await db
+      .insertInto('pageAccess')
+      .values({
+        pageId: third.page.id,
+        workspaceId: workspace.id,
+        spaceId: space.id,
+        accessLevel: 'restricted',
+        creatorId: owner.id,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('pagePermissions')
+      .values({
+        pageAccessId: access.id,
+        userId: owner.id,
+        role: 'writer',
+        addedById: owner.id,
+      })
+      .execute();
+
+    const denied = await service.query(
+      { collectionId: collection.id, viewId: view.id, limit: 100 },
+      deniedUser,
+    );
+    expect(denied.total).toBe(2);
+    expect(denied.rows.some((row) => row.pageId === third.page.id)).toBe(false);
+
+    await service.archiveRecord(
+      { collectionId: collection.id, recordPageId: first.page.id },
+      owner,
+    );
+    const afterRecordArchive = await service.query(
+      { collectionId: collection.id, viewId: view.id, limit: 100 },
+      owner,
+    );
+    expect(afterRecordArchive.total).toBe(2);
+    await service.restoreRecord(
+      { collectionId: collection.id, recordPageId: first.page.id },
+      owner,
+    );
+    const afterRecordRestore = await service.query(
+      { collectionId: collection.id, viewId: view.id, limit: 100 },
+      owner,
+    );
+    expect(afterRecordRestore.total).toBe(3);
+
+    await service.archiveCollection(
+      { collectionId: collection.id, expectedSchemaRevision: 9 },
+      owner,
+      workspace,
+    );
+    await expect(
+      service.getCollection(collection.id, owner),
+    ).rejects.toMatchObject({
+      status: 404,
+    });
+    const restoredCollection = await service.restoreCollection(
+      { collectionId: collection.id, expectedSchemaRevision: 9 },
+      owner,
+      workspace,
+    );
+    expect(restoredCollection.id).toBe(collection.id);
+
+    const events = await service.events(
+      { collectionId: collection.id, limit: 100 },
+      owner,
+    );
+    expect(events.some((event) => event.operation === 'value.cleared')).toBe(
+      true,
+    );
+    expect(events.some((event) => event.operation === 'view.updated')).toBe(
+      true,
+    );
+    expect(events.some((event) => event.operation === 'record.archived')).toBe(
+      true,
+    );
+    expect(events.some((event) => event.operation === 'record.restored')).toBe(
+      true,
+    );
+    expect(
+      events.some((event) => event.operation === 'collection.archived'),
+    ).toBe(true);
+    expect(
+      events.some((event) => event.operation === 'collection.restored'),
+    ).toBe(true);
+  });
+});
