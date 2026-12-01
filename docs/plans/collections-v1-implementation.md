@@ -103,7 +103,7 @@ Evidence was collected in an isolated worktree against disposable PostgreSQL and
 | Real PostgreSQL vertical | CRUD, all six scalar types, clear semantics, authorization, full-result summaries, stale cursors, archive/restore, CSV and canonical round trips passed                                                                                                                                                             |
 | Concurrency              | Independent-cell writes both committed; same-cell and same-view races produced one winner and one explicit conflict                                                                                                                                                                                                 |
 | Agent/MCP                | Feature gating, revision/idempotency schemas, atomic rollback, shared-transaction writes and agent-attributed events passed                                                                                                                                                                                         |
-| 10,000-record run        | 10,004 total records; 100-row permission-aware query with a full-result summary measured 216 ms; edit and invalidation passed                                                                                                                                                                                       |
+| 10,000-record run        | 10,004 total records; 100-row permission-aware query with a full-result summary measured 228 ms; edit and invalidation passed                                                                                                                                                                                       |
 | Browser behaviour        | Clean setup, feature gate, property auto-visibility, drag resize/reorder, three-state header sorting, full-result Sum, typed edit, Enter/Escape, revision-safe record-page title edit, permission-filtered history, CSV preview/commit, bounded 10k scroll, 390 px viewport and touch tap/scroll passed in Chromium |
 | Feature-off              | Fresh database exposed no Collections creation surface until the owner enabled the setting; guarded server/MCP paths remained unavailable                                                                                                                                                                           |
 
@@ -157,6 +157,9 @@ The second hands-on acceptance pass found two final interaction defects. The sum
 - Rejected value and title writes against archived records inside the same record-then-page lock order used by archive and restore.
 - Preserved the Collection page body and text projection in canonical archive round trips.
 - Removed the obsolete global feature-setting seed and made migration rollback clear workspace-scoped Collection settings.
+- Archived and restored the active Collection page subtree atomically while preserving records that were already individually archived.
+- Rejected canonical Person references to deleted or deactivated workspace users.
+- Preserved the required semantic group when Status options are updated.
 
 ## Release boundary
 

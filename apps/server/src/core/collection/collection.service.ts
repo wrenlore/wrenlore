@@ -338,11 +338,24 @@ export class CollectionService {
         .set({ archivedAt: now, updatedAt: now })
         .where('id', '=', current.id)
         .execute();
-      await trx
-        .updateTable('pages')
-        .set({ deletedAt: now, deletedById: user.id, updatedAt: now })
-        .where('id', '=', current.pageId)
-        .execute();
+      await sql`
+        with recursive descendants as (
+          select id
+          from pages
+          where id = ${current.pageId}
+          union all
+          select child.id
+          from pages child
+          inner join descendants parent on child.parent_page_id = parent.id
+        )
+        update pages
+        set
+          deleted_at = ${now},
+          deleted_by_id = ${user.id},
+          updated_at = ${now}
+        where id in (select id from descendants)
+          and deleted_at is null
+      `.execute(trx);
       await this.collections.appendEvent(
         {
           collectionId: current.id,
@@ -403,11 +416,25 @@ export class CollectionService {
         .set({ archivedAt: null, updatedAt: new Date() })
         .where('id', '=', current.id)
         .execute();
-      await trx
-        .updateTable('pages')
-        .set({ deletedAt: null, deletedById: null, updatedAt: new Date() })
-        .where('id', '=', current.pageId)
-        .execute();
+      const restoredAt = new Date();
+      await sql`
+        with recursive descendants as (
+          select id
+          from pages
+          where id = ${current.pageId}
+          union all
+          select child.id
+          from pages child
+          inner join descendants parent on child.parent_page_id = parent.id
+        )
+        update pages
+        set
+          deleted_at = null,
+          deleted_by_id = null,
+          updated_at = ${restoredAt}
+        where id in (select id from descendants)
+          and deleted_at = ${current.archivedAt}
+      `.execute(trx);
       await this.collections.appendEvent(
         {
           collectionId: current.id,
@@ -1114,6 +1141,9 @@ export class CollectionService {
     if (!property || property.archivedAt)
       throw new NotFoundException('Property not found');
     const context = await this.loadContext(property.collectionId, user, true);
+    if (property.type === 'status' && dto.statusGroup === null) {
+      throw new BadRequestException('Status options require a semantic group');
+    }
     if (property.type === 'select' && dto.statusGroup) {
       throw new BadRequestException(
         'Select options cannot have a status group',
@@ -2052,13 +2082,15 @@ export class CollectionService {
         .select('id')
         .where('workspaceId', '=', user.workspaceId)
         .where('id', 'in', personIds)
+        .where('deletedAt', 'is', null)
+        .where('deactivatedAt', 'is', null)
         .execute();
       const memberIds = new Set(members.map((member) => member.id));
       for (const personId of personIds) {
         if (!memberIds.has(personId)) {
           issues.push({
             severity: 'error',
-            message: `Person value references user ${personId}, who is not in this workspace.`,
+            message: `Person value references user ${personId}, who is not an active user in this workspace.`,
           });
         }
       }

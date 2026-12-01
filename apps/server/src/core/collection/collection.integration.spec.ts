@@ -290,6 +290,16 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       owner,
     );
     expect(inProgress.schemaRevision).toBe(9);
+    await expect(
+      service.updateOption(
+        {
+          optionId: inProgress.id,
+          expectedRevision: 1,
+          statusGroup: null,
+        } as any,
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
 
     const first = await service.createRecord(
       {
@@ -806,6 +816,21 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
     expect(afterRecordRestore.total).toBe(3);
 
+    await service.archiveRecord(
+      { collectionId: collection.id, recordPageId: third.page.id },
+      owner,
+    );
+    const individuallyArchived = await db
+      .selectFrom('pages')
+      .select('deletedAt')
+      .where('id', '=', third.page.id)
+      .executeTakeFirstOrThrow();
+    const individuallyArchivedAt = individuallyArchived.deletedAt;
+    expect(individuallyArchivedAt).toBeTruthy();
+    if (!individuallyArchivedAt) {
+      throw new Error('Expected the record to be individually archived');
+    }
+
     await service.archiveCollection(
       { collectionId: collection.id, expectedSchemaRevision: 9 },
       owner,
@@ -816,12 +841,50 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     ).rejects.toMatchObject({
       status: 404,
     });
+    await expect(
+      service.getRecordInfo(first.page.id, owner),
+    ).rejects.toMatchObject({ status: 404 });
+    const archivedSubtree = await db
+      .selectFrom('pages')
+      .select(['id', 'deletedAt'])
+      .where('id', 'in', [first.page.id, second.page.id, third.page.id])
+      .execute();
+    const archivedById = new Map(
+      archivedSubtree.map((item) => [item.id, item.deletedAt?.valueOf()]),
+    );
+    expect(archivedById.get(first.page.id)).toBe(
+      archivedById.get(second.page.id),
+    );
+    expect(archivedById.get(first.page.id)).not.toBe(
+      individuallyArchivedAt.valueOf(),
+    );
+    expect(archivedById.get(third.page.id)).toBe(
+      individuallyArchivedAt.valueOf(),
+    );
+
     const restoredCollection = await service.restoreCollection(
       { collectionId: collection.id, expectedSchemaRevision: 9 },
       owner,
       workspace,
     );
     expect(restoredCollection.id).toBe(collection.id);
+    const restoredSubtree = await db
+      .selectFrom('pages')
+      .select(['id', 'deletedAt'])
+      .where('id', 'in', [first.page.id, second.page.id, third.page.id])
+      .execute();
+    const restoredById = new Map(
+      restoredSubtree.map((item) => [item.id, item.deletedAt?.valueOf()]),
+    );
+    expect(restoredById.get(first.page.id)).toBeUndefined();
+    expect(restoredById.get(second.page.id)).toBeUndefined();
+    expect(restoredById.get(third.page.id)).toBe(
+      individuallyArchivedAt.valueOf(),
+    );
+    await service.restoreRecord(
+      { collectionId: collection.id, recordPageId: third.page.id },
+      owner,
+    );
 
     const clearedSummary = await service.setValue(
       {
@@ -947,6 +1010,33 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         workspace,
       ),
     ).rejects.toMatchObject({ status: 400 });
+
+    await db
+      .updateTable('users')
+      .set({ deactivatedAt: new Date() })
+      .where('id', '=', deniedUser.id)
+      .execute();
+    const inactivePersonCanonical = structuredClone(canonical) as any;
+    const inactivePersonValue = inactivePersonCanonical.collection.records
+      .flatMap((record: any) => record.values)
+      .find((value: any) => value.propertyId === assignee.id);
+    inactivePersonValue.personUserId = deniedUser.id;
+    const inactivePersonPreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: inactivePersonCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(inactivePersonPreview.valid).toBe(false);
+    expect(inactivePersonPreview.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining('not an active user'),
+        }),
+      ]),
+    );
 
     const eventsBeforeRoundTrip = await service.events(
       { collectionId: collection.id, limit: 100 },
