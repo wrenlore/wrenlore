@@ -97,7 +97,7 @@ Fix every discovered blocker on the feature branch, rerun the affected layer plu
 
 ## Release-candidate evidence
 
-Evidence was collected on Kobe against the isolated worktree and disposable PostgreSQL/Redis containers. The verified implementation checkpoint is `5edb7d4`; the final documentation commit is expected to be newer while containing no product-code change.
+Evidence was collected on Kobe against the isolated worktree and disposable PostgreSQL/Redis containers. The verified implementation checkpoint is `8ce7642`; the final documentation commit is expected to be newer while containing no product-code change.
 
 | Gate                     | Observed result                                                                                                                                                                                                                                                        |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -131,8 +131,12 @@ Leo's first hands-on pass confirmed the object model but exposed unnecessary vie
 
 The browser acceptance script now exercises the complete interaction contract, including persistence across authoritative view refreshes. The 10,002-record desktop and narrow screenshots were reviewed; the summary bar remains aligned with horizontal scrolling and the table retains a bounded DOM window.
 
+Leo's second pass found two final interaction defects. The summary menu target also reacted to ordinary header clicks, and clear-value controls stayed visible after editing. The header target is now context-menu-only while the footer remains clickable; clear controls appear only on cell hover or keyboard/cell focus and Escape hides them by leaving edit focus. The complete desktop/narrow/touch browser pack passed again with zero browser exceptions or HTTP 5xx responses.
+
 ## Defects found and closed during validation
 
+- Isolated ordinary header sorting from the right-click summary menu.
+- Made clear-value controls contextual to hover/focus instead of permanently visible.
 - Replaced pixel-number width inputs with direct 80–800 px drag resizing.
 - Replaced the View sort editor with three-state header sorting and added draggable column reordering.
 - Made property creation update the active view atomically, removing the follow-up visibility step.
