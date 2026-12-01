@@ -200,9 +200,28 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         name: 'Estimate',
         type: 'number',
         config: { format: 'plain', scale: 2 },
+        viewId: collection.views[0].id,
+        expectedViewRevision: collection.views[0].revision,
       },
       owner,
     );
+    const collectionWithEstimate = await service.getCollection(
+      collection.id,
+      owner,
+    );
+    expect(collectionWithEstimate.views[0]).toMatchObject({
+      revision: 2,
+      definition: {
+        visibleColumns: [
+          { kind: 'title' },
+          { kind: 'property', propertyId: estimate.id },
+        ],
+        columnConfig: {
+          [`property:${estimate.id}`]: { width: 190 },
+        },
+      },
+    });
+
     const summary = await service.createProperty(
       {
         collectionId: collection.id,
@@ -454,7 +473,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     const updatedView = await service.updateView(
       {
         viewId: view.id,
-        expectedRevision: 1,
+        expectedRevision: 2,
         name: 'By estimate',
         definition: {
           ...view.definition,
@@ -468,11 +487,17 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
               direction: 'asc',
             },
           ],
+          summaries: [
+            {
+              field: { kind: 'property', propertyId: estimate.id },
+              function: 'sum',
+            },
+          ],
         },
       },
       owner,
     );
-    expect(updatedView.revision).toBe(2);
+    expect(updatedView.revision).toBe(3);
 
     const page1 = await service.query(
       { collectionId: collection.id, viewId: view.id, limit: 1 },
@@ -481,10 +506,18 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     expect(page1.total).toBe(3);
     expect(page1.rows.map((row) => row.pageId)).toEqual([second.page.id]);
     expect(page1.nextCursor).toBeTruthy();
+    expect(page1.summaries).toEqual([
+      {
+        field: { kind: 'property', propertyId: estimate.id },
+        function: 'sum',
+        value: 117,
+      },
+    ]);
     const complete = await service.query(
       { collectionId: collection.id, viewId: view.id, limit: 100 },
       owner,
     );
+    expect(complete.summaries).toEqual(page1.summaries);
     const firstResult = complete.rows.find(
       (row) => row.pageId === first.page.id,
     )!;
@@ -583,7 +616,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       service.updateView(
         {
           viewId: view.id,
-          expectedRevision: 2,
+          expectedRevision: 3,
           name: 'Concurrent A',
           definition: updatedView.definition,
         },
@@ -592,7 +625,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       service.updateView(
         {
           viewId: view.id,
-          expectedRevision: 2,
+          expectedRevision: 3,
           name: 'Concurrent B',
           definition: updatedView.definition,
         },
@@ -644,6 +677,13 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
     expect(denied.total).toBe(2);
     expect(denied.rows.some((row) => row.pageId === third.page.id)).toBe(false);
+    expect(denied.summaries).toEqual([
+      {
+        field: { kind: 'property', propertyId: estimate.id },
+        function: 'sum',
+        value: 17,
+      },
+    ]);
 
     await service.archiveRecord(
       { collectionId: collection.id, recordPageId: first.page.id },
@@ -901,6 +941,14 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     const scaleElapsedMs = Date.now() - scaleStarted;
     expect(scaleResult.total).toBe(10_004);
     expect(scaleResult.rows).toHaveLength(100);
+    expect(scaleResult.summaries).toEqual([
+      expect.objectContaining({
+        field: { kind: 'property', propertyId: estimate.id },
+        function: 'sum',
+        value: expect.any(Number),
+      }),
+    ]);
+    expect(Number(scaleResult.summaries[0].value)).toBeGreaterThan(50_005_000);
     expect(scaleElapsedMs).toBeLessThan(5_000);
     const scalePage = await db
       .selectFrom('pages')

@@ -69,6 +69,25 @@ export interface CollectionSort {
   direction: "asc" | "desc";
 }
 
+export type CollectionSummaryFunction =
+  | "empty"
+  | "filled"
+  | "unique"
+  | "sum"
+  | "average"
+  | "min"
+  | "max"
+  | "median"
+  | "range"
+  | "stddev"
+  | "earliest"
+  | "latest";
+
+export interface CollectionSummary {
+  field: CollectionFieldReference;
+  function: CollectionSummaryFunction;
+}
+
 export interface CollectionViewDefinition {
   definitionVersion: 1;
   layout: "table";
@@ -76,6 +95,7 @@ export interface CollectionViewDefinition {
   columnConfig: Record<string, { width?: number }>;
   filters: CollectionFilter[];
   sorts: CollectionSort[];
+  summaries: CollectionSummary[];
   group?: { kind: "property"; propertyId: string };
   pageSize: number;
   creationDefaults?: Record<string, string | number | null>;
@@ -121,6 +141,12 @@ export interface CollectionResultRow {
   values: Record<string, CollectionCellState>;
 }
 
+export interface CollectionSummaryResult {
+  field: CollectionFieldReference;
+  function: CollectionSummaryFunction;
+  value: string | number | null;
+}
+
 export interface CollectionQueryResult {
   collectionId: string;
   schemaRevision: number;
@@ -129,6 +155,7 @@ export interface CollectionQueryResult {
   rows: CollectionResultRow[];
   nextCursor: string | null;
   total: number;
+  summaries: CollectionSummaryResult[];
   groups?: Array<{ key: string | null; count: number }>;
 }
 

@@ -93,6 +93,16 @@ export class CreatePropertyDto extends CollectionIdDto {
   @IsOptional()
   @IsString()
   position?: string;
+
+  @IsOptional()
+  @IsUUID()
+  viewId?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedViewRevision?: number;
 }
 
 export class UpdatePropertyDto {

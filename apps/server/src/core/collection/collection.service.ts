@@ -72,6 +72,8 @@ import {
   CollectionPropertyType,
   CollectionQueryResult,
   CollectionResultRow,
+  CollectionSummaryFunction,
+  CollectionSummaryResult,
   CollectionViewDefinitionV1,
   FieldReference,
   fieldReferenceKey,
@@ -177,6 +179,7 @@ export class CollectionService {
           columnConfig: {} as JsonValue,
           layoutConfig: {
             pageSize: 50,
+            summaries: [],
             extensions: {},
           } as JsonValue,
           filterAst: [] as JsonValue,
@@ -685,6 +688,69 @@ export class CollectionService {
         .where('id', '=', collection.id)
         .returning('schemaRevision')
         .executeTakeFirstOrThrow();
+
+      let viewRevision: number | undefined;
+      if (dto.viewId) {
+        if (dto.expectedViewRevision === undefined) {
+          throw new BadRequestException(
+            'expectedViewRevision is required when viewId is supplied',
+          );
+        }
+        const view = await this.collections.findView(dto.viewId, trx, true);
+        if (!view || view.archivedAt || view.collectionId !== collection.id) {
+          throw new NotFoundException('Collection view not found');
+        }
+        if (Number(view.revision) !== dto.expectedViewRevision) {
+          throw this.revisionConflict('COLLECTION_VIEW_CONFLICT', view, dto);
+        }
+        const definition = this.definitionFromView(view);
+        const field = { kind: 'property' as const, propertyId: property.id };
+        const nextDefinition: CollectionViewDefinitionV1 = {
+          ...definition,
+          visibleColumns: [...definition.visibleColumns, field],
+          columnConfig: {
+            ...definition.columnConfig,
+            [`property:${property.id}`]: { width: 190 },
+          },
+        };
+        const nextView = await trx
+          .updateTable('collectionViews')
+          .set({
+            visibleColumns: nextDefinition.visibleColumns as JsonValue,
+            columnConfig: nextDefinition.columnConfig as JsonValue,
+            revision: sql`revision + 1`,
+            updatedById: user.id,
+            updatedAt: new Date(),
+          })
+          .where('id', '=', view.id)
+          .where('revision', '=', view.revision)
+          .returningAll()
+          .executeTakeFirst();
+        if (!nextView) {
+          throw this.revisionConflict('COLLECTION_VIEW_CONFLICT', view, dto);
+        }
+        viewRevision = Number(nextView.revision);
+        await this.collections.appendEvent(
+          {
+            collectionId: collection.id,
+            viewId: view.id,
+            actorId: user.id,
+            actorType: 'user',
+            operation: 'view.updated',
+            baseRevision: view.revision,
+            committedRevision: nextView.revision,
+            beforeValue: {
+              name: view.name,
+              definition,
+            } as JsonValue,
+            afterValue: {
+              name: nextView.name,
+              definition: nextDefinition,
+            } as JsonValue,
+          },
+          trx,
+        );
+      }
       await this.collections.appendEvent(
         {
           collectionId: collection.id,
@@ -702,7 +768,11 @@ export class CollectionService {
         },
         trx,
       );
-      return { property, schemaRevision: updatedCollection.schemaRevision };
+      return {
+        property,
+        schemaRevision: updatedCollection.schemaRevision,
+        viewRevision,
+      };
     });
 
     await this.audit.log({
@@ -718,6 +788,9 @@ export class CollectionService {
       ...result.property,
       revision: Number(result.property.revision),
       schemaRevision: Number(result.schemaRevision),
+      ...(result.viewRevision !== undefined
+        ? { viewRevision: result.viewRevision }
+        : {}),
     };
   }
 
@@ -1334,6 +1407,7 @@ export class CollectionService {
           columnConfig: definition.columnConfig as JsonValue,
           layoutConfig: {
             pageSize: definition.pageSize,
+            summaries: definition.summaries,
             creationDefaults: definition.creationDefaults,
             extensions: definition.extensions,
           } as JsonValue,
@@ -1602,6 +1676,11 @@ export class CollectionService {
           })
         : null;
 
+    const summaries = this.calculateSummaries(
+      filtered,
+      definition.summaries,
+      propertyMap,
+    );
     const groups = definition.group
       ? this.groupCounts(filtered, definition.group, optionLabels)
       : undefined;
@@ -1615,6 +1694,7 @@ export class CollectionService {
       ),
       nextCursor,
       total: filtered.length,
+      summaries,
       groups,
     };
   }
@@ -2526,6 +2606,7 @@ export class CollectionService {
               columnConfig: definition.columnConfig,
               layoutConfig: {
                 pageSize: definition.pageSize,
+                summaries: definition.summaries,
                 creationDefaults: definition.creationDefaults,
                 extensions: definition.extensions ?? {},
               },
@@ -3026,6 +3107,8 @@ export class CollectionService {
       filters:
         view.filterAst as unknown as CollectionViewDefinitionV1['filters'],
       sorts: view.sortAst as unknown as CollectionViewDefinitionV1['sorts'],
+      summaries:
+        (layout.summaries as CollectionViewDefinitionV1['summaries']) ?? [],
       ...(view.groupPropertyId
         ? {
             group: {
@@ -3230,6 +3313,115 @@ export class CollectionService {
     return { nullBucket: 0, value: cell.value };
   }
 
+  private calculateSummaries(
+    rows: InternalRow[],
+    summaries: CollectionViewDefinitionV1['summaries'],
+    propertyMap: ReadonlyMap<string, CollectionPropertyType>,
+  ): CollectionSummaryResult[] {
+    return summaries.map((summary) => {
+      const states = rows.map((row) => {
+        if (summary.field.kind === 'title') {
+          return { filled: row.title.length > 0, value: row.title };
+        }
+        const cell = row.values[summary.field.propertyId];
+        return {
+          filled: cell?.state === 'set',
+          value: cell?.state === 'set' ? cell.value : null,
+        };
+      });
+      const filled = states.filter((state) => state.filled);
+      let value: string | number | null;
+      const propertyType =
+        summary.field.kind === 'property'
+          ? propertyMap.get(summary.field.propertyId)
+          : undefined;
+      if (summary.function === 'range' && propertyType === 'date') {
+        const dates = filled
+          .map((state) => state.value)
+          .filter((date): date is string => date !== null)
+          .sort();
+        if (dates.length === 0) {
+          value = null;
+        } else {
+          const milliseconds =
+            Date.parse(`${dates.at(-1)!}T00:00:00Z`) -
+            Date.parse(`${dates[0]}T00:00:00Z`);
+          const days = Math.round(milliseconds / 86_400_000);
+          value = `${days.toLocaleString()} ${days === 1 ? 'day' : 'days'}`;
+        }
+        return { field: summary.field, function: summary.function, value };
+      }
+      switch (summary.function) {
+        case 'empty':
+          value = states.length - filled.length;
+          break;
+        case 'filled':
+          value = filled.length;
+          break;
+        case 'unique':
+          value = new Set(filled.map((state) => state.value)).size;
+          break;
+        case 'earliest':
+        case 'latest': {
+          const dates = filled
+            .map((state) => state.value)
+            .filter((date): date is string => date !== null)
+            .sort();
+          value =
+            dates.length === 0
+              ? null
+              : summary.function === 'earliest'
+                ? dates[0]
+                : dates.at(-1)!;
+          break;
+        }
+        default: {
+          const numbers = filled
+            .map((state) => Number(state.value))
+            .filter((number) => Number.isFinite(number))
+            .sort((left, right) => left - right);
+          value = this.numericSummary(summary.function, numbers);
+        }
+      }
+      return { field: summary.field, function: summary.function, value };
+    });
+  }
+
+  private numericSummary(
+    operation: CollectionSummaryFunction,
+    numbers: number[],
+  ): number | null {
+    if (numbers.length === 0) return null;
+    const sum = numbers.reduce((total, number) => total + number, 0);
+    switch (operation) {
+      case 'sum':
+        return sum;
+      case 'average':
+        return sum / numbers.length;
+      case 'min':
+        return numbers[0];
+      case 'max':
+        return numbers.at(-1)!;
+      case 'median': {
+        const middle = Math.floor(numbers.length / 2);
+        return numbers.length % 2 === 0
+          ? (numbers[middle - 1] + numbers[middle]) / 2
+          : numbers[middle];
+      }
+      case 'range':
+        return numbers.at(-1)! - numbers[0];
+      case 'stddev': {
+        const mean = sum / numbers.length;
+        const variance =
+          numbers.reduce((total, number) => total + (number - mean) ** 2, 0) /
+          numbers.length;
+        return Math.sqrt(variance);
+      }
+      default:
+        return null;
+    }
+  }
+
   private groupCounts(
     rows: InternalRow[],
     group: { kind: 'property'; propertyId: string },
@@ -3358,6 +3550,7 @@ export class CollectionService {
       ...definition.visibleColumns,
       ...definition.filters.map((filter) => filter.field),
       ...definition.sorts.map((sort) => sort.field),
+      ...definition.summaries.map((summary) => summary.field),
       ...(definition.group ? [definition.group] : []),
     ].some(
       (reference) =>

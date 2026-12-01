@@ -55,25 +55,166 @@
   justify-content: center;
 }
 
+.headerCellDragOver {
+  box-shadow: inset 3px 0 0 var(--mantine-primary-color-filled);
+}
+
 .headerCell {
   color: var(--mantine-color-dimmed);
   font-size: var(--mantine-font-size-xs);
   font-weight: 600;
+  position: relative;
+  gap: 2px;
+  padding: 0 6px;
 }
 
-.fieldButton {
+.summaryMenuTarget {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.sortButton {
   appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  padding: 0;
   cursor: pointer;
   text-align: left;
 }
 
-.fieldButton:hover {
+.sortButton:hover:not(:disabled) {
   color: var(--mantine-color-text);
+}
+
+.sortButton:disabled {
+  cursor: wait;
+}
+
+.headerLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sortPriority {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--mantine-color-default-border);
+  color: var(--mantine-color-dimmed);
+  font-size: 9px;
+  line-height: 1;
+}
+
+.fieldEditButton {
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.headerCell:hover .fieldEditButton,
+.fieldEditButton:focus-visible {
+  opacity: 1;
+}
+
+.columnResizeHandle {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.columnResizeHandle::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 3px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.columnResizeHandle:hover::after,
+.columnResizeHandle:active::after {
+  background: var(--mantine-primary-color-filled);
+}
+
+.summaryViewport {
+  overflow: hidden;
+  border-top: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+}
+
+.summaryRow {
+  display: grid;
+  min-width: max-content;
+  height: 38px;
+  will-change: transform;
+}
+
+.summaryCell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 6px;
+  border-right: 1px solid var(--mantine-color-default-border);
+}
+
+.summaryCell:last-child {
+  border-right: 0;
+}
+
+.summaryButton {
+  appearance: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--mantine-color-dimmed);
+  cursor: pointer;
+  font-size: var(--mantine-font-size-xs);
+  text-align: left;
+}
+
+.summaryButton:hover:not(:disabled) {
+  color: var(--mantine-color-text);
+}
+
+.summaryButton strong {
+  overflow: hidden;
+  color: var(--mantine-color-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summaryButton:disabled {
+  cursor: default;
 }
 
 .viewport {

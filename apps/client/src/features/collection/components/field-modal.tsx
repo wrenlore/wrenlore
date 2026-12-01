@@ -12,6 +12,7 @@ import type {
   CollectionInfo,
   CollectionProperty,
   CollectionPropertyType,
+  CollectionView,
 } from "../types/collection.types";
 import {
   useArchiveCollectionProperty,
@@ -32,6 +33,7 @@ const propertyTypes: Array<{ value: CollectionPropertyType; label: string }> = [
 interface FieldModalProps {
   collection: CollectionInfo;
   property?: CollectionProperty;
+  view?: CollectionView;
   opened: boolean;
   onClose: () => void;
 }
@@ -39,6 +41,7 @@ interface FieldModalProps {
 export function FieldModal({
   collection,
   property,
+  view,
   opened,
   onClose,
 }: FieldModalProps) {
@@ -71,6 +74,9 @@ export function FieldModal({
         name: name.trim(),
         type,
         ...(type === "person" ? { config: { allowMultiple: false } } : {}),
+        ...(view
+          ? { viewId: view.id, expectedViewRevision: view.revision }
+          : {}),
       });
     }
     onClose();

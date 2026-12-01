@@ -106,11 +106,12 @@ export async function createCollectionProperty(input: {
   name: string;
   type: string;
   config?: Record<string, unknown>;
+  viewId?: string;
+  expectedViewRevision?: number;
 }) {
-  const response = await api.post<{
-    property: CollectionProperty;
-    schemaRevision: number;
-  }>("/collections/properties/create", input);
+  const response = await api.post<
+    CollectionProperty & { schemaRevision: number; viewRevision?: number }
+  >("/collections/properties/create", input);
   return response.data;
 }
 

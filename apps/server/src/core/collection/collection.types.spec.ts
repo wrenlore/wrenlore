@@ -28,6 +28,46 @@ describe('Collection view definitions', () => {
     expect(parsed.extensions).toEqual({
       'example.future': { preserved: true },
     });
+    expect(parsed.summaries).toEqual([]);
+  });
+
+  it('accepts type-compatible summaries and rejects incompatible ones', () => {
+    const parsed = parseCollectionViewDefinition(
+      {
+        ...validDefinition(),
+        summaries: [
+          {
+            field: { kind: 'property', propertyId },
+            function: 'sum',
+          },
+        ],
+      },
+      properties,
+    );
+    expect(parsed.summaries).toHaveLength(1);
+
+    expect(() =>
+      parseCollectionViewDefinition(
+        {
+          ...validDefinition(),
+          summaries: [{ field: { kind: 'title' }, function: 'sum' }],
+        },
+        properties,
+      ),
+    ).toThrow('not valid');
+
+    expect(() =>
+      parseCollectionViewDefinition(
+        {
+          ...validDefinition(),
+          summaries: [
+            { field: { kind: 'title' }, function: 'filled' },
+            { field: { kind: 'title' }, function: 'unique' },
+          ],
+        },
+        properties,
+      ),
+    ).toThrow('only one summary');
   });
 
   it('rejects unknown newer versions visibly', () => {

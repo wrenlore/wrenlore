@@ -68,6 +68,30 @@ export const collectionSortSchema = z
   })
   .strict();
 
+export const collectionSummaryFunctions = [
+  'empty',
+  'filled',
+  'unique',
+  'sum',
+  'average',
+  'min',
+  'max',
+  'median',
+  'range',
+  'stddev',
+  'earliest',
+  'latest',
+] as const;
+export type CollectionSummaryFunction =
+  (typeof collectionSummaryFunctions)[number];
+
+export const collectionSummarySchema = z
+  .object({
+    field: fieldReferenceSchema,
+    function: z.enum(collectionSummaryFunctions),
+  })
+  .strict();
+
 export const collectionViewDefinitionV1Schema = z
   .object({
     definitionVersion: z.literal(COLLECTION_VIEW_DEFINITION_VERSION),
@@ -81,6 +105,7 @@ export const collectionViewDefinitionV1Schema = z
     ),
     filters: z.array(collectionFilterSchema).max(20),
     sorts: z.array(collectionSortSchema).max(3),
+    summaries: z.array(collectionSummarySchema).max(100).default([]),
     group: propertyFieldReferenceSchema.optional(),
     pageSize: z.number().int().min(1).max(100),
     creationDefaults: z
@@ -131,6 +156,7 @@ export function parseCollectionViewDefinition(
       ...parsed.visibleColumns,
       ...parsed.filters.map((filter) => filter.field),
       ...parsed.sorts.map((sort) => sort.field),
+      ...parsed.summaries.map((summary) => summary.field),
       ...(parsed.group ? [parsed.group] : []),
     ];
     for (const reference of references) {
@@ -147,6 +173,50 @@ export function parseCollectionViewDefinition(
       const type = properties.get(parsed.group.propertyId);
       if (type !== 'select' && type !== 'status') {
         throw new Error('Grouping requires a Select or Status property');
+      }
+    }
+    const summaryKeys = parsed.summaries.map((summary) =>
+      fieldReferenceKey(summary.field),
+    );
+    if (new Set(summaryKeys).size !== summaryKeys.length) {
+      throw new Error('Each Collection column can have only one summary');
+    }
+    const allTypeFunctions = new Set<CollectionSummaryFunction>([
+      'empty',
+      'filled',
+      'unique',
+    ]);
+    const numberFunctions = new Set<CollectionSummaryFunction>([
+      ...allTypeFunctions,
+      'sum',
+      'average',
+      'min',
+      'max',
+      'median',
+      'range',
+      'stddev',
+    ]);
+    const dateFunctions = new Set<CollectionSummaryFunction>([
+      ...allTypeFunctions,
+      'earliest',
+      'latest',
+      'range',
+    ]);
+    for (const summary of parsed.summaries) {
+      const type =
+        summary.field.kind === 'title'
+          ? 'title'
+          : properties.get(summary.field.propertyId);
+      const allowed =
+        type === 'number'
+          ? numberFunctions
+          : type === 'date'
+            ? dateFunctions
+            : allTypeFunctions;
+      if (!allowed.has(summary.function)) {
+        throw new Error(
+          `${summary.function} is not valid for ${String(type)} columns`,
+        );
       }
     }
   }
@@ -173,6 +243,12 @@ export interface CollectionResultRow {
   values: Readonly<Record<string, CollectionCellState>>;
 }
 
+export interface CollectionSummaryResult {
+  field: FieldReference;
+  function: CollectionSummaryFunction;
+  value: string | number | null;
+}
+
 export interface CollectionQueryResult {
   collectionId: string;
   schemaRevision: number;
@@ -181,5 +257,6 @@ export interface CollectionQueryResult {
   rows: ReadonlyArray<CollectionResultRow>;
   nextCursor: string | null;
   total: number;
+  summaries: ReadonlyArray<CollectionSummaryResult>;
   groups?: ReadonlyArray<{ key: string | null; count: number }>;
 }

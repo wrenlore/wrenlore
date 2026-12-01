@@ -8,7 +8,6 @@ import {
   Stack,
   Text,
   TextInput,
-  NumberInput,
 } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
@@ -16,7 +15,6 @@ import type {
   CollectionFieldReference,
   CollectionFilter,
   CollectionInfo,
-  CollectionSort,
   CollectionView,
 } from "../types/collection.types";
 import { useUpdateCollectionView } from "../queries/collection-query";
@@ -60,9 +58,7 @@ export function ViewSettings({
   const [name, setName] = useState(view.name);
   const [visible, setVisible] = useState<string[]>([]);
   const [filters, setFilters] = useState<CollectionFilter[]>([]);
-  const [sorts, setSorts] = useState<CollectionSort[]>([]);
   const [group, setGroup] = useState<string | null>(null);
-  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const mutation = useUpdateCollectionView(collection.id);
 
   const fields = useMemo(
@@ -88,15 +84,7 @@ export function ViewSettings({
     setName(view.name);
     setVisible(view.definition.visibleColumns.map(fieldKey));
     setFilters(view.definition.filters);
-    setSorts(view.definition.sorts);
     setGroup(view.definition.group ? fieldKey(view.definition.group) : null);
-    setColumnWidths(
-      Object.fromEntries(
-        Object.entries(view.definition.columnConfig)
-          .filter(([, config]) => typeof config.width === "number")
-          .map(([key, config]) => [key, config.width!]),
-      ),
-    );
   }, [view, opened]);
 
   const save = async () => {
@@ -113,19 +101,12 @@ export function ViewSettings({
         columnConfig: Object.fromEntries(
           visibleWithTitle.map((key) => [
             key,
-            {
-              width: Math.min(
-                800,
-                Math.max(
-                  80,
-                  columnWidths[key] ?? (key === "title" ? 280 : 190),
-                ),
-              ),
+            view.definition.columnConfig[key] ?? {
+              width: key === "title" ? 280 : 190,
             },
           ]),
         ),
         filters,
-        sorts,
         ...(group
           ? {
               group: parseField(group) as {
@@ -170,25 +151,6 @@ export function ViewSettings({
             setVisible(values.includes("title") ? values : ["title", ...values])
           }
         />
-        <Stack gap="xs">
-          <Text size="sm" fw={500}>
-            Column widths
-          </Text>
-          {visible.map((key) => (
-            <NumberInput
-              key={key}
-              label={fields.find((field) => field.value === key)?.label ?? key}
-              value={columnWidths[key] ?? (key === "title" ? 280 : 190)}
-              min={80}
-              max={800}
-              suffix=" px"
-              onChange={(value) =>
-                typeof value === "number" &&
-                setColumnWidths((current) => ({ ...current, [key]: value }))
-              }
-            />
-          ))}
-        </Stack>
         <Stack gap="xs">
           <Group justify="space-between">
             <Text size="sm" fw={500}>
@@ -270,79 +232,6 @@ export function ViewSettings({
               </Group>
             );
           })}
-        </Stack>
-        <Stack gap="xs">
-          <Group justify="space-between">
-            <Text size="sm" fw={500}>
-              Sorts
-            </Text>
-            <Button
-              variant="subtle"
-              size="xs"
-              leftSection={<IconPlus size={14} />}
-              disabled={sorts.length >= 3}
-              onClick={() =>
-                setSorts((current) => [
-                  ...current,
-                  { field: { kind: "title" }, direction: "asc" },
-                ])
-              }
-            >
-              Add sort
-            </Button>
-          </Group>
-          {sorts.length === 0 && (
-            <Text size="sm" c="dimmed">
-              Records use their Collection order.
-            </Text>
-          )}
-          {sorts.map((sort, index) => (
-            <Group key={index} wrap="nowrap">
-              <Select
-                data={fields}
-                value={fieldKey(sort.field)}
-                onChange={(value) =>
-                  value &&
-                  setSorts((current) =>
-                    current.map((item, i) =>
-                      i === index
-                        ? { ...item, field: parseField(value) }
-                        : item,
-                    ),
-                  )
-                }
-                flex={1}
-              />
-              <Select
-                data={[
-                  { value: "asc", label: "Ascending" },
-                  { value: "desc", label: "Descending" },
-                ]}
-                value={sort.direction}
-                onChange={(value) =>
-                  value &&
-                  setSorts((current) =>
-                    current.map((item, i) =>
-                      i === index
-                        ? { ...item, direction: value as "asc" | "desc" }
-                        : item,
-                    ),
-                  )
-                }
-                flex={1}
-              />
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                aria-label="Remove sort"
-                onClick={() =>
-                  setSorts((current) => current.filter((_, i) => i !== index))
-                }
-              >
-                <IconTrash size={16} />
-              </ActionIcon>
-            </Group>
-          ))}
         </Stack>
         <Select
           label="Group"

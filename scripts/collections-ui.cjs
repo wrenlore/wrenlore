@@ -120,19 +120,84 @@ async function main() {
     await fieldDialog.getByRole("button", { name: "Save" }).click();
     const estimate = await responseData(await propertyResponsePromise);
 
+    const estimateHeader = page
+      .getByRole("columnheader")
+      .filter({ hasText: "Estimate" });
+    await estimateHeader.waitFor();
+
     await page.getByRole("button", { name: "View", exact: true }).click();
     const viewDialog = page.getByRole("dialog", { name: "Table view" });
-    await viewDialog.getByLabel("Columns").click();
-    await page.getByRole("option", { name: "Estimate", exact: true }).click();
-    await page.keyboard.press("Escape");
-    const estimateWidth = viewDialog.getByLabel("Estimate");
-    await estimateWidth.fill("240");
-    await viewDialog.getByRole("button", { name: "Save view" }).click();
-    await page.getByRole("columnheader", { name: "Estimate" }).waitFor();
+    assert.equal(await viewDialog.getByText("Column widths").count(), 0);
+    assert.equal(
+      await viewDialog.getByText("Sorts", { exact: true }).count(),
+      0,
+    );
+    await viewDialog.getByRole("button", { name: "Cancel" }).click();
+    await viewDialog.waitFor({ state: "hidden" });
+
+    const resizeHandle = page.getByLabel("Resize Estimate column");
+    const resizeBox = await resizeHandle.boundingBox();
+    assert.ok(resizeBox, "Estimate resize handle has a measurable hit target");
+    const resizeResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/views/update"),
+    );
+    await page.mouse.move(
+      resizeBox.x + resizeBox.width / 2,
+      resizeBox.y + resizeBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      resizeBox.x + resizeBox.width / 2 + 50,
+      resizeBox.y + resizeBox.height / 2,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+    assert.equal((await resizeResponsePromise).ok(), true);
     assert.match(
       (await page.getByRole("row").first().getAttribute("style")) || "",
       /240px/,
     );
+
+    const titleHeader = page
+      .getByRole("columnheader")
+      .filter({ hasText: "Title" });
+    let viewUpdate = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/views/update"),
+    );
+    await estimateHeader.dragTo(titleHeader);
+    assert.equal((await viewUpdate).ok(), true);
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[role="columnheader"]')
+        ?.textContent?.includes("Estimate"),
+    );
+    viewUpdate = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/views/update"),
+    );
+    await estimateHeader.dragTo(titleHeader);
+    assert.equal((await viewUpdate).ok(), true);
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[role="columnheader"]')
+        ?.textContent?.includes("Title"),
+    );
+
+    for (const expected of ["ascending", "descending", "none"]) {
+      viewUpdate = page.waitForResponse((response) =>
+        response.url().endsWith("/api/collections/views/update"),
+      );
+      await estimateHeader.getByRole("button").first().click();
+      assert.equal((await viewUpdate).ok(), true);
+      await page.waitForFunction(
+        ({ expected }) =>
+          [...document.querySelectorAll('[role="columnheader"]')].some(
+            (header) =>
+              header.textContent?.includes("Estimate") &&
+              header.getAttribute("aria-sort") === expected,
+          ),
+        { expected },
+      );
+    }
 
     const recordResponsePromise = page.waitForResponse((response) =>
       response.url().endsWith("/api/collections/records/create"),
@@ -146,8 +211,9 @@ async function main() {
     assert.equal(await title.inputValue(), "");
     await title.fill("Alpha rollout");
     await title.press("Enter");
-    await page.getByLabel("Estimate").first().fill("42.50");
-    await page.getByLabel("Estimate").first().press("Enter");
+    const estimateInput = page.locator('input[aria-label="Estimate"]').first();
+    await estimateInput.fill("42.50");
+    await estimateInput.press("Enter");
     await page.getByLabel("Open Alpha rollout").waitFor();
 
     await page.getByLabel("Open Alpha rollout").click();
@@ -193,6 +259,15 @@ async function main() {
     await waitForText(page, "1 records imported");
     await waitForText(page, "2 records");
 
+    await estimateHeader.click({ button: "right" });
+    const summaryResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/views/update"),
+    );
+    await page.getByRole("menuitem", { name: "Sum" }).click();
+    assert.equal((await summaryResponsePromise).ok(), true);
+    const summaryBar = page.getByLabel("Column summaries");
+    await summaryBar.getByRole("button", { name: /Sum.*49[.,]75/ }).waitFor();
+
     sql = postgres(databaseUrl, { max: 1 });
     await sql`
       with inserted as (
@@ -228,7 +303,7 @@ async function main() {
     await page.reload();
     await waitForText(page, "10,002 records");
     const grid = page.getByRole("grid");
-    assert.equal(await grid.getAttribute("aria-rowcount"), "10003");
+    assert.equal(await grid.getAttribute("aria-rowcount"), "10004");
     assert.ok(
       (await grid.getByRole("row").count()) < 60,
       "10,002 records keep a bounded DOM window",
@@ -289,7 +364,7 @@ async function main() {
     await touchPage.goto(collectionUrl);
     await waitForText(touchPage, "10,002 records");
     const touchGrid = touchPage.getByRole("grid");
-    assert.equal(await touchGrid.getAttribute("aria-rowcount"), "10003");
+    assert.equal(await touchGrid.getAttribute("aria-rowcount"), "10004");
     await touchPage.getByRole("button", { name: "New record" }).tap();
     await waitForText(touchPage, "10,003 records");
 
@@ -329,7 +404,7 @@ async function main() {
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(serverErrors, []);
     console.log(
-      "PASS: setup, feature gate, create, typed edit, keyboard cancel/commit, record page, history, CSV preview/commit, saved width, 10k bounded scroll, narrow viewport, touch tap/scroll",
+      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, header sort cycle, full-result summary, typed edit, keyboard cancel/commit, record page, history, CSV preview/commit, 10k bounded scroll, narrow viewport, touch tap/scroll",
     );
   } finally {
     await sql?.end({ timeout: 5 });
