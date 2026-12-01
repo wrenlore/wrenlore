@@ -16,6 +16,7 @@ import {
   getCollectionByPage,
   getCollectionRecordInfo,
   getCollectionFeatureStatus,
+  getCollectionEvents,
   queryCollection,
   setCollectionTitle,
   setCollectionValue,
@@ -83,6 +84,14 @@ export function useCollectionRecord(pageId?: string) {
     queryKey: ["collection-record", pageId],
     queryFn: () => getCollectionRecordInfo(pageId!),
     enabled: Boolean(pageId),
+  });
+}
+
+export function useCollectionEvents(collectionId?: string, enabled = true) {
+  return useQuery({
+    queryKey: ["collection-events", collectionId],
+    queryFn: () => getCollectionEvents(collectionId!),
+    enabled: Boolean(collectionId) && enabled,
   });
 }
 

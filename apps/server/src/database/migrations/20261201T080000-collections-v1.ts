@@ -6,7 +6,20 @@ export async function up(db: Kysely<any>): Promise<void> {
     .addColumn('kind', 'varchar(32)', (col) =>
       col.notNull().defaultTo('document'),
     )
+    .addColumn('collection_search_text', 'text')
     .execute();
+
+  await sql`
+    CREATE OR REPLACE FUNCTION pages_tsvector_trigger() RETURNS trigger AS $$
+      begin
+        new.tsv :=
+          setweight(to_tsvector('english', f_unaccent(coalesce(new.title, ''))), 'A') ||
+          setweight(to_tsvector('english', f_unaccent(substring(coalesce(new.text_content, ''), 1, 1000000))), 'B') ||
+          setweight(to_tsvector('english', f_unaccent(substring(coalesce(new.collection_search_text, ''), 1, 1000000))), 'B');
+        return new;
+      end
+    $$ LANGUAGE plpgsql;
+  `.execute(db);
 
   await db.schema
     .alterTable('pages')
@@ -428,6 +441,44 @@ export async function up(db: Kysely<any>): Promise<void> {
     .columns(['property_id', 'record_page_id', 'created_at'])
     .execute();
 
+  await db.schema
+    .createTable('collection_import_stages')
+    .addColumn('id', 'uuid', (col) =>
+      col.primaryKey().defaultTo(sql`gen_uuid_v7()`),
+    )
+    .addColumn('collection_id', 'uuid', (col) =>
+      col.references('collections.id').onDelete('cascade'),
+    )
+    .addColumn('source_type', 'varchar(24)', (col) => col.notNull())
+    .addColumn('expected_schema_revision', 'bigint', (col) => col.notNull())
+    .addColumn('source_payload', 'jsonb', (col) => col.notNull())
+    .addColumn('preview', 'jsonb', (col) => col.notNull())
+    .addColumn('status', 'varchar(24)', (col) =>
+      col.notNull().defaultTo('pending'),
+    )
+    .addColumn('created_by_id', 'uuid', (col) =>
+      col.references('users.id').onDelete('set null'),
+    )
+    .addColumn('created_at', 'timestamptz', (col) =>
+      col.notNull().defaultTo(sql`now()`),
+    )
+    .addColumn('committed_at', 'timestamptz')
+    .addCheckConstraint(
+      'collection_import_stages_source_type_check',
+      sql`source_type in ('csv', 'canonical')`,
+    )
+    .addCheckConstraint(
+      'collection_import_stages_status_check',
+      sql`status in ('pending', 'committed')`,
+    )
+    .execute();
+
+  await db.schema
+    .createIndex('collection_import_stages_collection_idx')
+    .on('collection_import_stages')
+    .columns(['collection_id', 'created_at'])
+    .execute();
+
   await db
     .insertInto('instance_settings')
     .values({ key: 'collections.enabled', value: { enabled: false } })
@@ -441,6 +492,7 @@ export async function down(db: Kysely<any>): Promise<void> {
     .where('key', '=', 'collections.enabled')
     .execute();
   await db.schema.dropTable('collection_events').ifExists().execute();
+  await db.schema.dropTable('collection_import_stages').ifExists().execute();
   await db.schema.dropTable('collection_views').ifExists().execute();
   await db.schema.dropTable('collection_values').ifExists().execute();
   await db.schema.dropTable('collection_property_options').ifExists().execute();
@@ -454,6 +506,20 @@ export async function down(db: Kysely<any>): Promise<void> {
   await db.schema
     .alterTable('pages')
     .dropConstraint('pages_kind_check')
+    .execute();
+  await sql`
+    CREATE OR REPLACE FUNCTION pages_tsvector_trigger() RETURNS trigger AS $$
+      begin
+        new.tsv :=
+          setweight(to_tsvector('english', f_unaccent(coalesce(new.title, ''))), 'A') ||
+          setweight(to_tsvector('english', f_unaccent(substring(coalesce(new.text_content, ''), 1, 1000000))), 'B');
+        return new;
+      end
+    $$ LANGUAGE plpgsql;
+  `.execute(db);
+  await db.schema
+    .alterTable('pages')
+    .dropColumn('collection_search_text')
     .execute();
   await db.schema.alterTable('pages').dropColumn('kind').execute();
 }

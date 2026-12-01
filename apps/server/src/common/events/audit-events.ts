@@ -101,6 +101,9 @@ export const AuditEvent = {
   COLLECTION_PROPERTY_UPDATED: 'collection.property_updated',
   COLLECTION_PROPERTY_ARCHIVED: 'collection.property_archived',
   COLLECTION_VIEW_UPDATED: 'collection.view_updated',
+  COLLECTION_EXPORTED: 'collection.exported',
+  COLLECTION_IMPORT_COMMITTED: 'collection.import_committed',
+  COLLECTION_ARCHIVE_IMPORTED: 'collection.archive_imported',
   INSTANCE_COLLECTIONS_SETTING_UPDATED: 'instance.collections_setting_updated',
 
   // License

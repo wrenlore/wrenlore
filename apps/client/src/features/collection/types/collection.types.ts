@@ -137,6 +137,22 @@ export interface CollectionRecordInfo {
   record: CollectionResultRow;
 }
 
+export interface CollectionEvent {
+  id: string;
+  collectionId: string;
+  recordPageId?: string | null;
+  propertyId?: string | null;
+  actorId?: string | null;
+  actorType: "user" | "agent" | "system";
+  agentName?: string | null;
+  operation: string;
+  baseRevision?: number | null;
+  committedRevision?: number | null;
+  beforeValue?: unknown;
+  afterValue?: unknown;
+  createdAt: string;
+}
+
 export interface CreateCollectionInput {
   title: string;
   spaceId: string;

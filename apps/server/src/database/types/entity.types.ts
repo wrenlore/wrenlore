@@ -36,6 +36,7 @@ import {
   CollectionValues,
   CollectionViews,
   CollectionEvents,
+  CollectionImportStages,
 } from './db';
 import { PageEmbeddings } from '@wrenlore/db/types/embeddings.types';
 
@@ -123,6 +124,10 @@ export type UpdatableCollectionView = Updateable<Omit<CollectionViews, 'id'>>;
 
 export type CollectionEvent = Selectable<CollectionEvents>;
 export type InsertableCollectionEvent = Insertable<CollectionEvents>;
+
+export type CollectionImportStage = Selectable<CollectionImportStages>;
+export type InsertableCollectionImportStage =
+  Insertable<CollectionImportStages>;
 
 // PageHistory
 export type PageHistory = Selectable<History>;

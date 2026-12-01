@@ -21,6 +21,9 @@ import {
   CollectionIdDto,
   CollectionPageDto,
   CollectionsSettingDto,
+  CollectionCsvPreviewDto,
+  CollectionImportCommitDto,
+  CollectionCanonicalPreviewDto,
   CreateCollectionDto,
   CreateOptionDto,
   CreatePropertyDto,
@@ -243,5 +246,47 @@ export class CollectionController {
   @Post('events')
   events(@Body() dto: CollectionEventsDto, @AuthUser() user: User) {
     return this.collections.events(dto, user);
+  }
+
+  @UseGuards(CollectionsEnabledGuard)
+  @HttpCode(HttpStatus.OK)
+  @Post('csv/export')
+  exportCsv(@Body() dto: CollectionIdDto, @AuthUser() user: User) {
+    return this.collections.exportCsv(dto.collectionId, user);
+  }
+
+  @UseGuards(CollectionsEnabledGuard)
+  @HttpCode(HttpStatus.OK)
+  @Post('csv/preview')
+  previewCsv(@Body() dto: CollectionCsvPreviewDto, @AuthUser() user: User) {
+    return this.collections.previewCsv(dto, user);
+  }
+
+  @UseGuards(CollectionsEnabledGuard)
+  @HttpCode(HttpStatus.OK)
+  @Post('import/commit')
+  commitImport(
+    @Body() dto: CollectionImportCommitDto,
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+  ) {
+    return this.collections.commitImport(dto, user, workspace);
+  }
+
+  @UseGuards(CollectionsEnabledGuard)
+  @HttpCode(HttpStatus.OK)
+  @Post('archive/export')
+  exportArchive(@Body() dto: CollectionIdDto, @AuthUser() user: User) {
+    return this.collections.exportCanonicalArchive(dto.collectionId, user);
+  }
+
+  @UseGuards(CollectionsEnabledGuard)
+  @HttpCode(HttpStatus.OK)
+  @Post('archive/preview')
+  previewArchive(
+    @Body() dto: CollectionCanonicalPreviewDto,
+    @AuthUser() user: User,
+  ) {
+    return this.collections.previewCanonicalArchive(dto, user);
   }
 }

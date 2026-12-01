@@ -8,6 +8,7 @@ import type {
   InsertableCollectionRecord,
   InsertableCollectionValue,
   InsertableCollectionView,
+  InsertableCollectionImportStage,
 } from '@wrenlore/db/types/entity.types';
 import { KyselyDB, KyselyTransaction } from '@wrenlore/db/types/kysely.types';
 import { dbOrTx } from '@wrenlore/db/utils';
@@ -208,5 +209,25 @@ export class CollectionRepo {
       .orderBy('id', 'desc')
       .limit(limit)
       .execute();
+  }
+
+  insertImportStage(
+    data: InsertableCollectionImportStage,
+    trx?: KyselyTransaction,
+  ) {
+    return dbOrTx(this.db, trx)
+      .insertInto('collectionImportStages')
+      .values(data)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  }
+
+  findImportStage(id: string, trx?: KyselyTransaction, withLock = false) {
+    let query = dbOrTx(this.db, trx)
+      .selectFrom('collectionImportStages')
+      .selectAll()
+      .where('id', '=', id);
+    if (withLock && trx) query = query.forUpdate();
+    return query.executeTakeFirst();
   }
 }

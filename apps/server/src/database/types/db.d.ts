@@ -249,6 +249,19 @@ export interface CollectionEvents {
   viewId: string | null;
 }
 
+export interface CollectionImportStages {
+  collectionId: string | null;
+  committedAt: Timestamp | null;
+  createdAt: Generated<Timestamp>;
+  createdById: string | null;
+  expectedSchemaRevision: Int8;
+  id: Generated<string>;
+  preview: Json;
+  sourcePayload: Json;
+  sourceType: string;
+  status: Generated<string>;
+}
+
 export interface CollectionProperties {
   archivedAt: Timestamp | null;
   collectionId: string;
@@ -412,6 +425,7 @@ export interface PageHistory {
 }
 
 export interface Pages {
+  collectionSearchText: string | null;
   content: Json | null;
   contributorIds: Generated<string[] | null>;
   coverPhoto: string | null;
@@ -643,6 +657,7 @@ export interface DB {
   billing: Billing;
   comments: Comments;
   collectionEvents: CollectionEvents;
+  collectionImportStages: CollectionImportStages;
   collectionProperties: CollectionProperties;
   collectionPropertyOptions: CollectionPropertyOptions;
   collectionRecords: CollectionRecords;

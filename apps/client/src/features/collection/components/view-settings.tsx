@@ -8,6 +8,7 @@ import {
   Stack,
   Text,
   TextInput,
+  NumberInput,
 } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
@@ -61,6 +62,7 @@ export function ViewSettings({
   const [filters, setFilters] = useState<CollectionFilter[]>([]);
   const [sorts, setSorts] = useState<CollectionSort[]>([]);
   const [group, setGroup] = useState<string | null>(null);
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const mutation = useUpdateCollectionView(collection.id);
 
   const fields = useMemo(
@@ -88,6 +90,13 @@ export function ViewSettings({
     setFilters(view.definition.filters);
     setSorts(view.definition.sorts);
     setGroup(view.definition.group ? fieldKey(view.definition.group) : null);
+    setColumnWidths(
+      Object.fromEntries(
+        Object.entries(view.definition.columnConfig)
+          .filter(([, config]) => typeof config.width === "number")
+          .map(([key, config]) => [key, config.width!]),
+      ),
+    );
   }, [view, opened]);
 
   const save = async () => {
@@ -101,6 +110,20 @@ export function ViewSettings({
       definition: {
         ...view.definition,
         visibleColumns: visibleWithTitle.map(parseField),
+        columnConfig: Object.fromEntries(
+          visibleWithTitle.map((key) => [
+            key,
+            {
+              width: Math.min(
+                800,
+                Math.max(
+                  80,
+                  columnWidths[key] ?? (key === "title" ? 280 : 190),
+                ),
+              ),
+            },
+          ]),
+        ),
         filters,
         sorts,
         ...(group
@@ -147,6 +170,25 @@ export function ViewSettings({
             setVisible(values.includes("title") ? values : ["title", ...values])
           }
         />
+        <Stack gap="xs">
+          <Text size="sm" fw={500}>
+            Column widths
+          </Text>
+          {visible.map((key) => (
+            <NumberInput
+              key={key}
+              label={fields.find((field) => field.value === key)?.label ?? key}
+              value={columnWidths[key] ?? (key === "title" ? 280 : 190)}
+              min={80}
+              max={800}
+              suffix=" px"
+              onChange={(value) =>
+                typeof value === "number" &&
+                setColumnWidths((current) => ({ ...current, [key]: value }))
+              }
+            />
+          ))}
+        </Stack>
         <Stack gap="xs">
           <Group justify="space-between">
             <Text size="sm" fw={500}>

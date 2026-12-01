@@ -295,3 +295,32 @@ export class CollectionsSettingDto {
   @IsBoolean()
   enabled: boolean;
 }
+
+export class CollectionCsvPreviewDto extends CollectionIdDto {
+  @IsString()
+  @MaxLength(10_000_000)
+  csv: string;
+}
+
+export class CollectionImportCommitDto {
+  @IsUUID()
+  stageId: string;
+
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedSchemaRevision: number;
+}
+
+export class CollectionCanonicalPreviewDto {
+  @IsUUID()
+  spaceId: string;
+
+  @IsObject()
+  archive: Record<string, unknown>;
+
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedSchemaRevision: number;
+}

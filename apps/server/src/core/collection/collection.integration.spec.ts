@@ -4,7 +4,7 @@
  * COLLECTION_INTEGRATION_DB=postgresql://... \
  *   pnpm --filter ./apps/server test --runInBand collection.integration
  */
-import { CamelCasePlugin, Kysely } from 'kysely';
+import { CamelCasePlugin, Kysely, sql } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import { CollectionRepo } from '@wrenlore/db/repos/collection/collection.repo';
 import { CollectionService } from './collection.service';
@@ -29,6 +29,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
   let owner: any;
   let deniedUser: any;
   let slugCounter = 0;
+  let ws: { emitPageScopedEvent: jest.Mock };
 
   beforeAll(async () => {
     db = new Kysely<any>({
@@ -146,7 +147,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       }),
     };
     const audit = { log: jest.fn(), logWithContext: jest.fn() };
-    const ws = { emitPageScopedEvent: jest.fn() };
+    ws = { emitPageScopedEvent: jest.fn() };
     const environment = { getAppSecret: () => 'collections-test-secret' };
 
     service = new CollectionService(
@@ -455,6 +456,104 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
     expect(page2.rows.map((row) => row.pageId)).toEqual([first.page.id]);
 
+    const independentWrites = await Promise.all([
+      service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: second.page.id,
+          propertyId: summary.id,
+          expectedRevision: 0,
+          value: 'independent',
+        },
+        owner,
+      ),
+      service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: second.page.id,
+          propertyId: due.id,
+          expectedRevision: 0,
+          value: '2027-06-01',
+        },
+        owner,
+      ),
+    ]);
+    expect(independentWrites.map((cell) => cell.revision)).toEqual([1, 1]);
+
+    const sameCellRace = await Promise.allSettled([
+      service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: third.page.id,
+          propertyId: estimate.id,
+          expectedRevision: 1,
+          value: '101',
+        },
+        owner,
+      ),
+      service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: third.page.id,
+          propertyId: estimate.id,
+          expectedRevision: 1,
+          value: '102',
+        },
+        owner,
+      ),
+    ]);
+    expect(
+      sameCellRace.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(
+      sameCellRace.filter((result) => result.status === 'rejected'),
+    ).toHaveLength(1);
+    expect(
+      (
+        sameCellRace.find(
+          (result) => result.status === 'rejected',
+        ) as PromiseRejectedResult
+      ).reason,
+    ).toMatchObject({ status: 409 });
+
+    const viewRace = await Promise.allSettled([
+      service.updateView(
+        {
+          viewId: view.id,
+          expectedRevision: 2,
+          name: 'Concurrent A',
+          definition: updatedView.definition,
+        },
+        owner,
+      ),
+      service.updateView(
+        {
+          viewId: view.id,
+          expectedRevision: 2,
+          name: 'Concurrent B',
+          definition: updatedView.definition,
+        },
+        owner,
+      ),
+    ]);
+    expect(
+      viewRace.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(
+      viewRace.filter((result) => result.status === 'rejected'),
+    ).toHaveLength(1);
+    await expect(
+      service.query(
+        {
+          collectionId: collection.id,
+          viewId: view.id,
+          limit: 1,
+          cursor: page1.nextCursor!,
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+
     const access = await db
       .insertInto('pageAccess')
       .values({
@@ -519,27 +618,218 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
     expect(restoredCollection.id).toBe(collection.id);
 
-    const events = await service.events(
+    const clearedSummary = await service.setValue(
+      {
+        collectionId: collection.id,
+        recordPageId: first.page.id,
+        propertyId: summary.id,
+        expectedRevision: 1,
+        clear: true,
+      },
+      owner,
+    );
+    expect(clearedSummary).toMatchObject({ state: 'cleared', revision: 2 });
+
+    const csvExport = await service.exportCsv(collection.id, owner);
+    expect(csvExport.csv).toContain(`Estimate [${estimate.id}]`);
+    expect(csvExport.recordCount).toBe(3);
+    expect(csvExport.lossReport).toEqual(
+      expect.arrayContaining([expect.stringContaining('explicit clears')]),
+    );
+
+    const invalidPreview = await service.previewCsv(
+      {
+        collectionId: collection.id,
+        csv: `Title,Due [${due.id}]\nBroken,2027-02-30`,
+      },
+      owner,
+    );
+    expect(invalidPreview.valid).toBe(false);
+    await expect(
+      service.commitImport(
+        {
+          stageId: invalidPreview.stageId,
+          expectedSchemaRevision: invalidPreview.expectedSchemaRevision,
+        },
+        owner,
+        workspace,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const validPreview = await service.previewCsv(
+      {
+        collectionId: collection.id,
+        csv: `Title,Summary [${summary.id}],Estimate [${estimate.id}],Due [${due.id}]\nImported,from csv,7.75,2027-05-01`,
+      },
+      owner,
+    );
+    expect(validPreview).toMatchObject({ valid: true, recordCount: 1 });
+    const csvCommit = await service.commitImport(
+      {
+        stageId: validPreview.stageId,
+        expectedSchemaRevision: validPreview.expectedSchemaRevision,
+      },
+      owner,
+      workspace,
+    );
+    expect(csvCommit).toMatchObject({ committed: true, records: 1 });
+
+    const canonical = await service.exportCanonicalArchive(
+      collection.id,
+      owner,
+    );
+    expect(canonical).toMatchObject({
+      format: 'wrenlore.collection',
+      version: 1,
+      collection: {
+        id: collection.id,
+        schemaRevision: 9,
+      },
+    });
+    expect(canonical.collection.records).toHaveLength(4);
+    const eventsBeforeRoundTrip = await service.events(
       { collectionId: collection.id, limit: 100 },
       owner,
     );
-    expect(events.some((event) => event.operation === 'value.cleared')).toBe(
-      true,
+    for (const operation of [
+      'value.cleared',
+      'view.updated',
+      'record.archived',
+      'record.restored',
+      'collection.archived',
+      'collection.restored',
+      'import.csv.committed',
+    ]) {
+      expect(
+        eventsBeforeRoundTrip.some((event) => event.operation === operation),
+      ).toBe(true);
+    }
+    const canonicalPreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: canonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
     );
-    expect(events.some((event) => event.operation === 'view.updated')).toBe(
-      true,
+    expect(canonicalPreview.valid).toBe(true);
+
+    const archivedPageIds = canonical.collection.records.map(
+      (record) => record.page.id,
     );
-    expect(events.some((event) => event.operation === 'record.archived')).toBe(
-      true,
+    await db.deleteFrom('pages').where('id', 'in', archivedPageIds).execute();
+    await db.deleteFrom('pages').where('id', '=', collection.page.id).execute();
+
+    const canonicalCommit = await service.commitImport(
+      {
+        stageId: canonicalPreview.stageId,
+        expectedSchemaRevision: canonicalPreview.expectedSchemaRevision,
+      },
+      owner,
+      workspace,
     );
-    expect(events.some((event) => event.operation === 'record.restored')).toBe(
-      true,
+    expect(canonicalCommit).toMatchObject({
+      committed: true,
+      collectionId: collection.id,
+    });
+    const roundTripped = await service.query(
+      { collectionId: collection.id, limit: 100 },
+      owner,
+    );
+    expect(roundTripped.total).toBe(4);
+    expect(roundTripped.rows.map((row) => row.pageId).sort()).toEqual(
+      archivedPageIds.sort(),
+    );
+    const restoredFirst = roundTripped.rows.find(
+      (row) => row.pageId === first.page.id,
+    )!;
+    expect(restoredFirst.values[summary.id]).toMatchObject({
+      state: 'cleared',
+      revision: 2,
+    });
+    const searchProjection = await db
+      .selectFrom('pages')
+      .select('collectionSearchText')
+      .where('id', '=', first.page.id)
+      .executeTakeFirstOrThrow();
+    expect(searchProjection.collectionSearchText).toContain('Priority: High');
+
+    const importedEvents = await service.events(
+      { collectionId: collection.id, limit: 100 },
+      owner,
     );
     expect(
-      events.some((event) => event.operation === 'collection.archived'),
+      importedEvents.some(
+        (event) => event.operation === 'import.canonical.committed',
+      ),
     ).toBe(true);
-    expect(
-      events.some((event) => event.operation === 'collection.restored'),
-    ).toBe(true);
+
+    await sql`
+      with inserted as (
+        insert into pages (
+          slug_id, title, position, parent_page_id, space_id, workspace_id,
+          creator_id, last_updated_by_id, kind
+        )
+        select
+          'scale-' || lpad(series::text, 5, '0'),
+          'Scale record ' || lpad(series::text, 5, '0'),
+          'scale-' || lpad(series::text, 5, '0'),
+          ${collection.page.id}, ${space.id}, ${workspace.id}, ${owner.id},
+          ${owner.id}, 'collection_record'
+        from generate_series(1, 10000) as series
+        returning id, slug_id
+      )
+      insert into collection_records (collection_id, page_id, position, created_by_id)
+      select ${collection.id}, id, slug_id, ${owner.id} from inserted
+    `.execute(db);
+    await sql`
+      insert into collection_values (
+        collection_id, record_page_id, property_id, value_type, is_set,
+        number_value, revision, updated_by_id
+      )
+      select
+        ${collection.id}, record.page_id, ${estimate.id}, 'number', true,
+        substring(page.slug_id from 7)::numeric, 1, ${owner.id}
+      from collection_records record
+      join pages page on page.id = record.page_id
+      where record.collection_id = ${collection.id}
+        and page.slug_id like 'scale-%'
+    `.execute(db);
+
+    const scaleStarted = Date.now();
+    const scaleResult = await service.query(
+      { collectionId: collection.id, viewId: view.id, limit: 100 },
+      owner,
+    );
+    const scaleElapsedMs = Date.now() - scaleStarted;
+    expect(scaleResult.total).toBe(10_004);
+    expect(scaleResult.rows).toHaveLength(100);
+    expect(scaleElapsedMs).toBeLessThan(5_000);
+    const scalePage = await db
+      .selectFrom('pages')
+      .select('id')
+      .where('slugId', '=', 'scale-05000')
+      .executeTakeFirstOrThrow();
+    const scaleEdit = await service.setValue(
+      {
+        collectionId: collection.id,
+        recordPageId: scalePage.id,
+        propertyId: estimate.id,
+        expectedRevision: 1,
+        value: '5000.50',
+      },
+      owner,
+    );
+    expect(scaleEdit.revision).toBe(2);
+    expect(ws.emitPageScopedEvent).toHaveBeenCalledWith(
+      space.id,
+      collection.page.id,
+      expect.objectContaining({
+        operation: 'collectionInvalidated',
+        recordPageId: scalePage.id,
+      }),
+    );
+    // Retained in CI logs as a concrete Kobe scale signal.
+    console.info(`COLLECTION_SCALE_10000_QUERY_MS=${scaleElapsedMs}`);
   });
 });

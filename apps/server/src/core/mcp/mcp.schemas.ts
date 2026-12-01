@@ -159,6 +159,61 @@ export const mcpTools = {
       .strict(),
     write: false,
   },
+  read_collection: {
+    description:
+      'Read an accessible Collection schema, properties, options and saved Table views from its Collection page ID.',
+    input: z.object({ pageId }).strict(),
+    write: false,
+  },
+  query_collection: {
+    description:
+      'Query accessible Collection records with the same saved-view, permission, count and cursor semantics as the Table UI.',
+    input: z
+      .object({
+        pageId,
+        viewId: uuid.optional(),
+        cursor: z.string().max(8000).optional(),
+        limit,
+      })
+      .strict(),
+    write: false,
+  },
+  create_collection_record: {
+    description:
+      'Create one page-backed record in an accessible writable Collection. Values are keyed by property UUID. Retry an interrupted call with the same requestKey and arguments.',
+    input: z
+      .object({
+        pageId,
+        expectedSchemaRevision: z.number().int().min(1),
+        title: z.string().max(255).default(''),
+        initialValues: z.record(z.uuid(), z.unknown()).default({}),
+        requestKey,
+      })
+      .strict(),
+    write: true,
+  },
+  set_collection_value: {
+    description:
+      'Set or explicitly clear one Collection record value with compare-and-swap revision semantics. On conflict, reread the Collection query before preparing a new write.',
+    input: z
+      .object({
+        pageId,
+        recordPageId: uuid,
+        propertyId: uuid,
+        expectedRevision: z.number().int().min(0),
+        value: z.unknown().optional(),
+        clear: z.boolean().default(false),
+        requestKey,
+      })
+      .strict()
+      .superRefine((input, ctx) => {
+        if (input.clear && input.value !== undefined)
+          ctx.addIssue({ code: 'custom', message: 'A clear has no value.' });
+        if (!input.clear && input.value === undefined)
+          ctx.addIssue({ code: 'custom', message: 'A set requires value.' });
+      }),
+    write: true,
+  },
 } as const;
 
 export type McpToolName = keyof typeof mcpTools;

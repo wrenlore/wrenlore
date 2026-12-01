@@ -2,6 +2,7 @@ import api from "@/lib/api-client";
 import type {
   CollectionFeatureStatus,
   CollectionInfo,
+  CollectionEvent,
   CollectionProperty,
   CollectionPropertyOption,
   CollectionQueryResult,
@@ -164,4 +165,56 @@ export async function archiveCollection(input: {
   expectedSchemaRevision: number;
 }) {
   await api.post("/collections/archive", input);
+}
+
+export async function getCollectionEvents(
+  collectionId: string,
+  limit = 100,
+): Promise<CollectionEvent[]> {
+  const response = await api.post<CollectionEvent[]>("/collections/events", {
+    collectionId,
+    limit,
+  });
+  return response.data;
+}
+
+export async function exportCollectionCsv(collectionId: string) {
+  const response = await api.post<{
+    fileName: string;
+    csv: string;
+    lossReport: string[];
+  }>("/collections/csv/export", { collectionId });
+  return response.data;
+}
+
+export async function previewCollectionCsv(collectionId: string, csv: string) {
+  const response = await api.post("/collections/csv/preview", {
+    collectionId,
+    csv,
+  });
+  return response.data;
+}
+
+export async function exportCollectionArchive(collectionId: string) {
+  const response = await api.post("/collections/archive/export", {
+    collectionId,
+  });
+  return response.data;
+}
+
+export async function previewCollectionArchive(input: {
+  spaceId: string;
+  archive: Record<string, unknown>;
+  expectedSchemaRevision: number;
+}) {
+  const response = await api.post("/collections/archive/preview", input);
+  return response.data;
+}
+
+export async function commitCollectionImport(input: {
+  stageId: string;
+  expectedSchemaRevision: number;
+}) {
+  const response = await api.post("/collections/import/commit", input);
+  return response.data;
 }

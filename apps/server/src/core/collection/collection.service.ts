@@ -60,6 +60,9 @@ import {
   UpdateCollectionViewDto,
   UpdateOptionDto,
   UpdatePropertyDto,
+  CollectionCsvPreviewDto,
+  CollectionImportCommitDto,
+  CollectionCanonicalPreviewDto,
 } from './dto/collection.dto';
 import {
   collectionFilterSchema,
@@ -92,6 +95,18 @@ type CollectionCursor = {
   sortKey: string;
   tuple: SortComponent[];
   pageId: string;
+};
+
+type ImportIssue = {
+  row?: number;
+  column?: string;
+  severity: 'warning' | 'error';
+  message: string;
+};
+
+type CsvImportRow = {
+  title: string;
+  values: Record<string, string>;
 };
 
 @Injectable()
@@ -677,6 +692,7 @@ export class CollectionService {
       spaceId: context.collection.spaceId,
       metadata: { propertyId: result.property.id, type: result.property.type },
     });
+    await this.refreshCollectionSearchText(context.collection.id);
     await this.emitInvalidation(context, 'schema.changed');
     return {
       ...result.property,
@@ -769,6 +785,7 @@ export class CollectionService {
       spaceId: context.collection.spaceId,
       metadata: { propertyId: property.id },
     });
+    await this.refreshCollectionSearchText(context.collection.id);
     await this.emitInvalidation(context, 'schema.changed');
     return {
       ...result.updated,
@@ -857,6 +874,7 @@ export class CollectionService {
       spaceId: context.collection.spaceId,
       metadata: { propertyId: property.id },
     });
+    await this.refreshCollectionSearchText(context.collection.id);
     await this.emitInvalidation(context, 'schema.changed');
     return {
       ...result.updated,
@@ -963,6 +981,7 @@ export class CollectionService {
       };
     });
 
+    await this.refreshCollectionSearchText(context.collection.id);
     await this.emitInvalidation(context, 'schema.changed');
     return {
       ...result.option,
@@ -1047,6 +1066,7 @@ export class CollectionService {
         schemaRevision: updatedCollection.schemaRevision,
       };
     });
+    await this.refreshCollectionSearchText(context.collection.id);
     await this.emitInvalidation(context, 'schema.changed');
     return {
       ...result.updated,
@@ -1114,6 +1134,7 @@ export class CollectionService {
         schemaRevision: updatedCollection.schemaRevision,
       };
     });
+    await this.refreshCollectionSearchText(context.collection.id);
     await this.emitInvalidation(context, 'schema.changed');
     return {
       ...result.updated,
@@ -1550,6 +1571,804 @@ export class CollectionService {
     return this.collections.listEvents(dto.collectionId, dto.limit ?? 50);
   }
 
+  async exportCsv(collectionId: string, user: User) {
+    const collection = await this.getCollection(collectionId, user);
+    const rows = await this.exportableRows(collectionId, user);
+    const headers = [
+      'Title',
+      ...collection.properties.map(
+        (property) => `${property.name} [${property.id}]`,
+      ),
+    ];
+    const csvRows = rows.map((row) => [
+      row.title,
+      ...collection.properties.map((property) => {
+        const cell = row.values[property.id];
+        if (!cell || cell.state !== 'set') return '';
+        if (property.type === 'select' || property.type === 'status') {
+          return (
+            property.options.find((option) => option.id === cell.value)?.name ??
+            cell.value
+          );
+        }
+        if (property.type === 'person') {
+          const person = collection.people.find(
+            (candidate) => candidate.id === cell.value,
+          );
+          return person?.name ?? person?.email ?? cell.value;
+        }
+        return cell.value;
+      }),
+    ]);
+    return {
+      fileName: `${safeFileName(collection.page.title || 'collection')}.csv`,
+      csv: stringifyCsv([headers, ...csvRows]),
+      recordCount: rows.length,
+      lossReport: [
+        'CSV cannot distinguish absent values from explicit clears.',
+        'Cell revisions, record IDs, view definitions, option status groups and page bodies are not represented.',
+        'Use the canonical Collection archive for a lossless round trip.',
+      ],
+    };
+  }
+
+  async previewCsv(dto: CollectionCsvPreviewDto, user: User) {
+    const context = await this.loadContext(dto.collectionId, user, true);
+    const collection = await this.getCollection(dto.collectionId, user);
+    const parsed = parseCsv(dto.csv);
+    if (parsed.length === 0) {
+      throw new BadRequestException('CSV is empty');
+    }
+    const headers = parsed[0];
+    const issues: ImportIssue[] = [];
+    const propertyByHeader = new Map<
+      string,
+      (typeof collection.properties)[0]
+    >();
+    for (const property of collection.properties) {
+      propertyByHeader.set(`${property.name} [${property.id}]`, property);
+      const sameName = collection.properties.filter(
+        (candidate) => candidate.name === property.name,
+      );
+      if (sameName.length === 1) propertyByHeader.set(property.name, property);
+    }
+    const titleIndex = headers.findIndex(
+      (header) => header.trim().toLowerCase() === 'title',
+    );
+    if (titleIndex < 0) {
+      issues.push({
+        severity: 'error',
+        column: 'Title',
+        message: 'A Title column is required.',
+      });
+    }
+    const columns = headers.map((header, index) => ({
+      index,
+      header,
+      property: propertyByHeader.get(header),
+    }));
+    for (const column of columns) {
+      if (column.index !== titleIndex && !column.property) {
+        issues.push({
+          severity: 'warning',
+          column: column.header,
+          message: 'Unknown column will be ignored.',
+        });
+      }
+    }
+
+    const rows: CsvImportRow[] = [];
+    for (let index = 1; index < parsed.length; index += 1) {
+      const source = parsed[index];
+      if (source.every((value) => value === '')) continue;
+      const values: Record<string, string> = {};
+      for (const column of columns) {
+        if (!column.property) continue;
+        const raw = source[column.index] ?? '';
+        if (raw === '') continue;
+        const normalized = this.normalizeImportedValue(
+          column.property,
+          raw,
+          collection,
+        );
+        if (normalized.error) {
+          issues.push({
+            severity: 'error',
+            row: index + 1,
+            column: column.header,
+            message: normalized.error,
+          });
+        } else {
+          values[column.property.id] = normalized.value!;
+        }
+      }
+      rows.push({
+        title: titleIndex >= 0 ? (source[titleIndex] ?? '') : '',
+        values,
+      });
+    }
+    const preview = {
+      valid: !issues.some((issue) => issue.severity === 'error'),
+      recordCount: rows.length,
+      issues,
+      lossReport: [
+        'Empty CSV cells import as absent values; explicit clears cannot be recovered.',
+        'Unknown columns remain in this staged preview and are not written to live storage.',
+      ],
+    };
+    const stage = await this.collections.insertImportStage({
+      collectionId: dto.collectionId,
+      sourceType: 'csv',
+      expectedSchemaRevision: context.collection.schemaRevision,
+      sourcePayload: { rows } as JsonValue,
+      preview: preview as JsonValue,
+      createdById: user.id,
+    });
+    return {
+      stageId: stage.id,
+      expectedSchemaRevision: Number(context.collection.schemaRevision),
+      ...preview,
+    };
+  }
+
+  async exportCanonicalArchive(collectionId: string, user: User) {
+    const collection = await this.getCollection(collectionId, user);
+    const rows = await this.exportableRows(collectionId, user);
+    const [archiveProperties, archiveViews] = await Promise.all([
+      this.collections.listProperties(collectionId, true),
+      this.collections.listViews(collectionId, true),
+    ]);
+    const archiveOptions = await this.collections.listOptions(
+      archiveProperties.map((property) => property.id),
+      true,
+    );
+    const pageIds = rows.map((row) => row.pageId);
+    const [recordRows, values] = await Promise.all([
+      pageIds.length
+        ? this.db
+            .selectFrom('collectionRecords as record')
+            .innerJoin('pages as page', 'page.id', 'record.pageId')
+            .select([
+              'record.pageId',
+              'record.position',
+              'record.titleRevision',
+              'record.createdAt',
+              'record.updatedAt',
+              'page.slugId',
+              'page.title',
+              'page.content',
+              'page.textContent',
+            ])
+            .where('record.collectionId', '=', collectionId)
+            .where('record.pageId', 'in', pageIds)
+            .orderBy('record.position')
+            .execute()
+        : Promise.resolve([]),
+      pageIds.length
+        ? this.db
+            .selectFrom('collectionValues')
+            .selectAll()
+            .where('recordPageId', 'in', pageIds)
+            .execute()
+        : Promise.resolve([]),
+    ]);
+    const valuesByPage = new Map<string, typeof values>();
+    for (const value of values) {
+      const list = valuesByPage.get(value.recordPageId) ?? [];
+      list.push(value);
+      valuesByPage.set(value.recordPageId, list);
+    }
+    return {
+      format: 'wrenlore.collection',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      collection: {
+        id: collection.id,
+        schemaRevision: collection.schemaRevision,
+        page: {
+          id: collection.page.id,
+          slugId: collection.page.slugId,
+          title: collection.page.title ?? '',
+          position: collection.page.position,
+        },
+        properties: archiveProperties.map((property) => ({
+          ...property,
+          revision: Number(property.revision),
+          options: archiveOptions
+            .filter((option) => option.propertyId === property.id)
+            .map((option) => ({
+              ...option,
+              revision: Number(option.revision),
+            })),
+        })),
+        views: archiveViews.map((view) => ({
+          ...view,
+          revision: Number(view.revision),
+          definition: this.definitionFromView(view),
+        })),
+        records: recordRows.map((record) => ({
+          page: {
+            id: record.pageId,
+            slugId: record.slugId,
+            title: record.title ?? '',
+            content: record.content,
+            textContent: record.textContent,
+          },
+          position: record.position,
+          titleRevision: Number(record.titleRevision),
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+          values: (valuesByPage.get(record.pageId) ?? []).map((value) => ({
+            ...value,
+            revision: Number(value.revision),
+          })),
+        })),
+      },
+    };
+  }
+
+  async previewCanonicalArchive(
+    dto: CollectionCanonicalPreviewDto,
+    user: User,
+  ) {
+    await this.validateCreatePermission(
+      { title: 'Imported Collection', spaceId: dto.spaceId },
+      user,
+    );
+    const archive = dto.archive as any;
+    const issues = this.validateCanonicalArchive(archive);
+    if (archive?.collection?.schemaRevision !== dto.expectedSchemaRevision) {
+      issues.push({
+        severity: 'error',
+        message:
+          'Archive schema revision does not match the requested revision.',
+      });
+    }
+    const preview = {
+      valid: !issues.some((issue) => issue.severity === 'error'),
+      recordCount: Array.isArray(archive?.collection?.records)
+        ? archive.collection.records.length
+        : 0,
+      propertyCount: Array.isArray(archive?.collection?.properties)
+        ? archive.collection.properties.length
+        : 0,
+      issues,
+      lossReport: [],
+      spaceId: dto.spaceId,
+    };
+    const stage = await this.collections.insertImportStage({
+      collectionId: null,
+      sourceType: 'canonical',
+      expectedSchemaRevision: dto.expectedSchemaRevision,
+      sourcePayload: { archive, spaceId: dto.spaceId } as JsonValue,
+      preview: preview as JsonValue,
+      createdById: user.id,
+    });
+    return {
+      stageId: stage.id,
+      expectedSchemaRevision: dto.expectedSchemaRevision,
+      ...preview,
+    };
+  }
+
+  async commitImport(
+    dto: CollectionImportCommitDto,
+    user: User,
+    workspace: Workspace,
+  ) {
+    const stage = await this.collections.findImportStage(dto.stageId);
+    if (!stage || stage.status !== 'pending') {
+      throw new NotFoundException('Pending import stage not found');
+    }
+    if (
+      stage.createdById !== user.id ||
+      Number(stage.expectedSchemaRevision) !== dto.expectedSchemaRevision
+    ) {
+      throw new ConflictException({ code: 'COLLECTION_IMPORT_STALE' });
+    }
+    const preview = stage.preview as any;
+    if (!preview?.valid) {
+      throw new BadRequestException(
+        'Import preview contains errors. The stage remains unchanged.',
+      );
+    }
+    if (stage.sourceType === 'canonical') {
+      return this.commitCanonicalImport(stage, user, workspace);
+    }
+    return this.commitCsvImport(stage, user, workspace);
+  }
+
+  private async exportableRows(collectionId: string, user: User) {
+    const [allCount, baseRows, properties] = await Promise.all([
+      this.db
+        .selectFrom('collectionRecords as record')
+        .innerJoin('pages as page', 'page.id', 'record.pageId')
+        .select(({ fn }) => fn.countAll<number>().as('count'))
+        .where('record.collectionId', '=', collectionId)
+        .where('page.deletedAt', 'is', null)
+        .executeTakeFirstOrThrow(),
+      this.db
+        .selectFrom('collectionRecords as record')
+        .innerJoin('pages as p', 'p.id', 'record.pageId')
+        .select([
+          'record.pageId',
+          'record.titleRevision',
+          'record.position',
+          'p.slugId',
+          'p.title',
+        ])
+        .where('record.collectionId', '=', collectionId)
+        .where('p.deletedAt', 'is', null)
+        .where(this.authorizedPagePredicate(user.id))
+        .orderBy('record.position')
+        .execute(),
+      this.collections.listProperties(collectionId),
+    ]);
+    if (Number(allCount.count) !== baseRows.length) {
+      throw new ForbiddenException(
+        'A complete export requires access to every active record.',
+      );
+    }
+    const pageIds = baseRows.map((row) => row.pageId);
+    const values =
+      pageIds.length === 0
+        ? []
+        : await this.db
+            .selectFrom('collectionValues')
+            .selectAll()
+            .where('recordPageId', 'in', pageIds)
+            .where(
+              'propertyId',
+              'in',
+              properties.map((property) => property.id),
+            )
+            .execute();
+    const byPage = new Map<string, Record<string, CollectionCellState>>();
+    for (const value of values) {
+      const current = byPage.get(value.recordPageId) ?? {};
+      current[value.propertyId] = this.cellFromRow(value);
+      byPage.set(value.recordPageId, current);
+    }
+    return baseRows.map((row) => ({
+      pageId: row.pageId,
+      slugId: row.slugId,
+      title: row.title ?? '',
+      titleRevision: Number(row.titleRevision),
+      canEdit: true,
+      position: row.position,
+      values: byPage.get(row.pageId) ?? {},
+    }));
+  }
+
+  private normalizeImportedValue(
+    property: any,
+    raw: string,
+    collection: Awaited<ReturnType<CollectionService['getCollection']>>,
+  ): { value?: string; error?: string } {
+    if (property.type === 'text') return { value: raw };
+    if (property.type === 'number') {
+      const value = raw.trim();
+      return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)
+        ? { value }
+        : { error: 'Invalid decimal number.' };
+    }
+    if (property.type === 'date') {
+      const value = raw.trim();
+      const date = new Date(`${value}T00:00:00.000Z`);
+      return /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+        !Number.isNaN(date.valueOf()) &&
+        date.toISOString().slice(0, 10) === value
+        ? { value }
+        : { error: 'Date must be a real calendar date in YYYY-MM-DD form.' };
+    }
+    if (property.type === 'select' || property.type === 'status') {
+      const matches = property.options.filter(
+        (option: any) =>
+          !option.archivedAt &&
+          (option.id === raw ||
+            option.name.toLowerCase() === raw.toLowerCase()),
+      );
+      return matches.length === 1
+        ? { value: matches[0].id }
+        : {
+            error:
+              matches.length > 1
+                ? 'Option name is ambiguous.'
+                : 'No active option matches this value.',
+          };
+    }
+    const people = collection.people.filter(
+      (person) =>
+        person.id === raw ||
+        person.email.toLowerCase() === raw.toLowerCase() ||
+        person.name?.toLowerCase() === raw.toLowerCase(),
+    );
+    return people.length === 1
+      ? { value: people[0].id }
+      : {
+          error:
+            people.length > 1
+              ? 'Person name is ambiguous; use an email address.'
+              : 'No active workspace member matches this value.',
+        };
+  }
+
+  private validateCanonicalArchive(archive: any): ImportIssue[] {
+    const issues: ImportIssue[] = [];
+    if (archive?.format !== 'wrenlore.collection' || archive?.version !== 1) {
+      issues.push({
+        severity: 'error',
+        message: 'Unsupported canonical Collection archive format or version.',
+      });
+    }
+    const collection = archive?.collection;
+    if (
+      !collection ||
+      typeof collection.id !== 'string' ||
+      !collection.page ||
+      typeof collection.page.id !== 'string' ||
+      !Array.isArray(collection.properties) ||
+      !Array.isArray(collection.views) ||
+      !Array.isArray(collection.records)
+    ) {
+      issues.push({
+        severity: 'error',
+        message: 'Archive is missing required Collection structures.',
+      });
+    }
+    const ids = new Set<string>();
+    const add = (id: unknown, label: string) => {
+      if (typeof id !== 'string' || !isUuid(id)) {
+        issues.push({
+          severity: 'error',
+          message: `${label} has an invalid ID.`,
+        });
+      } else if (ids.has(id)) {
+        issues.push({
+          severity: 'error',
+          message: `${label} reuses ID ${id}.`,
+        });
+      } else {
+        ids.add(id);
+      }
+    };
+    if (collection) {
+      add(collection.id, 'Collection');
+      add(collection.page?.id, 'Collection page');
+      for (const property of collection.properties ?? []) {
+        add(property.id, 'Property');
+        for (const option of property.options ?? []) add(option.id, 'Option');
+      }
+      for (const view of collection.views ?? []) add(view.id, 'View');
+      for (const record of collection.records ?? []) {
+        add(record.page?.id, 'Record page');
+        for (const value of record.values ?? []) add(value.id, 'Value');
+      }
+    }
+    return issues;
+  }
+
+  private async commitCsvImport(stage: any, user: User, workspace: Workspace) {
+    if (!stage.collectionId)
+      throw new BadRequestException('CSV stage is invalid');
+    const context = await this.loadContext(stage.collectionId, user, true);
+    if (context.collection.workspaceId !== workspace.id) {
+      throw new NotFoundException('Collection not found');
+    }
+    const payload = stage.sourcePayload as { rows: CsvImportRow[] };
+    const created = await executeTx(this.db, async (trx) => {
+      const lockedStage = await this.collections.findImportStage(
+        stage.id,
+        trx,
+        true,
+      );
+      const collection = await this.collections.findById(
+        stage.collectionId,
+        trx,
+        true,
+      );
+      if (
+        !lockedStage ||
+        lockedStage.status !== 'pending' ||
+        !collection ||
+        Number(collection.schemaRevision) !==
+          Number(stage.expectedSchemaRevision)
+      ) {
+        throw new ConflictException({ code: 'COLLECTION_IMPORT_STALE' });
+      }
+      const pages: Page[] = [];
+      let last = await trx
+        .selectFrom('collectionRecords')
+        .select('position')
+        .where('collectionId', '=', collection.id)
+        .orderBy('position', 'desc')
+        .limit(1)
+        .executeTakeFirst();
+      for (const row of payload.rows) {
+        const page = await this.pageService.create(
+          user.id,
+          workspace.id,
+          {
+            title: row.title,
+            spaceId: collection.spaceId,
+            parentPageId: collection.pageId,
+          },
+          trx,
+          'collection_record',
+        );
+        const position = generateJitteredKeyBetween(
+          last?.position ?? null,
+          null,
+        );
+        await this.collections.insertRecord(
+          {
+            collectionId: collection.id,
+            pageId: page.id,
+            position,
+            createdById: user.id,
+          },
+          trx,
+        );
+        last = { position };
+        for (const [propertyId, value] of Object.entries(row.values)) {
+          await this.writeValueInTransaction(
+            {
+              collectionId: collection.id,
+              recordPageId: page.id,
+              propertyId,
+              expectedRevision: 0,
+              value,
+            },
+            user,
+            trx,
+          );
+        }
+        pages.push(page);
+      }
+      await this.collections.appendEvent(
+        {
+          collectionId: collection.id,
+          actorId: user.id,
+          actorType: 'user',
+          operation: 'import.csv.committed',
+          committedRevision: collection.schemaRevision,
+          afterValue: { stageId: stage.id, records: pages.length },
+        },
+        trx,
+      );
+      await trx
+        .updateTable('collectionImportStages')
+        .set({ status: 'committed', committedAt: new Date() })
+        .where('id', '=', stage.id)
+        .execute();
+      return pages;
+    });
+    for (const page of created) this.pageService.notifyCreated(page);
+    await this.audit.logWithContext(
+      {
+        event: AuditEvent.COLLECTION_IMPORT_COMMITTED,
+        resourceType: AuditResource.COLLECTION,
+        resourceId: stage.collectionId,
+        spaceId: context.collection.spaceId,
+        metadata: {
+          stageId: stage.id,
+          sourceType: 'csv',
+          records: created.length,
+        },
+      },
+      { workspaceId: workspace.id, actorId: user.id },
+    );
+    await this.emitInvalidation(context, 'import.committed');
+    return {
+      committed: true,
+      collectionId: stage.collectionId,
+      records: created.length,
+    };
+  }
+
+  private async commitCanonicalImport(
+    stage: any,
+    user: User,
+    workspace: Workspace,
+  ) {
+    const payload = stage.sourcePayload as any;
+    const archive = payload.archive;
+    const source = archive.collection;
+    await this.validateCreatePermission(
+      { title: source.page.title, spaceId: payload.spaceId },
+      user,
+    );
+    try {
+      await executeTx(this.db, async (trx) => {
+        const locked = await this.collections.findImportStage(
+          stage.id,
+          trx,
+          true,
+        );
+        if (!locked || locked.status !== 'pending') {
+          throw new ConflictException({ code: 'COLLECTION_IMPORT_STALE' });
+        }
+        await trx
+          .insertInto('pages')
+          .values({
+            id: source.page.id,
+            slugId: source.page.slugId,
+            title: source.page.title,
+            position:
+              source.page.position ?? generateJitteredKeyBetween(null, null),
+            spaceId: payload.spaceId,
+            workspaceId: workspace.id,
+            creatorId: user.id,
+            lastUpdatedById: user.id,
+            kind: 'collection',
+          })
+          .execute();
+        await trx
+          .insertInto('collections')
+          .values({
+            id: source.id,
+            pageId: source.page.id,
+            workspaceId: workspace.id,
+            spaceId: payload.spaceId,
+            schemaRevision: source.schemaRevision,
+            createdById: user.id,
+          })
+          .execute();
+        for (const property of source.properties) {
+          await trx
+            .insertInto('collectionProperties')
+            .values({
+              id: property.id,
+              collectionId: source.id,
+              name: property.name,
+              type: property.type,
+              config: property.config ?? {},
+              position: property.position,
+              revision: property.revision,
+              createdById: user.id,
+              updatedById: user.id,
+              archivedAt: property.archivedAt ?? null,
+            })
+            .execute();
+          for (const option of property.options ?? []) {
+            await trx
+              .insertInto('collectionPropertyOptions')
+              .values({
+                id: option.id,
+                propertyId: property.id,
+                name: option.name,
+                color: option.color ?? 'gray',
+                position: option.position,
+                statusGroup: option.statusGroup ?? null,
+                revision: option.revision,
+                archivedAt: option.archivedAt ?? null,
+              })
+              .execute();
+          }
+        }
+        for (const view of source.views) {
+          const definition = view.definition;
+          await trx
+            .insertInto('collectionViews')
+            .values({
+              id: view.id,
+              collectionId: source.id,
+              name: view.name,
+              layout: 'table',
+              definitionVersion: definition.definitionVersion,
+              position: view.position,
+              visibleColumns: definition.visibleColumns,
+              columnConfig: definition.columnConfig,
+              layoutConfig: {
+                pageSize: definition.pageSize,
+                creationDefaults: definition.creationDefaults,
+                extensions: definition.extensions ?? {},
+              },
+              filterAst: definition.filters,
+              sortAst: definition.sorts,
+              groupPropertyId: definition.group?.propertyId ?? null,
+              revision: view.revision,
+              createdById: user.id,
+              updatedById: user.id,
+            })
+            .execute();
+        }
+        for (const record of source.records) {
+          await trx
+            .insertInto('pages')
+            .values({
+              id: record.page.id,
+              slugId: record.page.slugId,
+              title: record.page.title,
+              content: record.page.content ?? null,
+              textContent: record.page.textContent ?? null,
+              position: record.position,
+              parentPageId: source.page.id,
+              spaceId: payload.spaceId,
+              workspaceId: workspace.id,
+              creatorId: user.id,
+              lastUpdatedById: user.id,
+              kind: 'collection_record',
+            })
+            .execute();
+          await trx
+            .insertInto('collectionRecords')
+            .values({
+              collectionId: source.id,
+              pageId: record.page.id,
+              position: record.position,
+              titleRevision: record.titleRevision,
+              createdById: user.id,
+            })
+            .execute();
+          for (const value of record.values ?? []) {
+            await trx
+              .insertInto('collectionValues')
+              .values({
+                id: value.id,
+                collectionId: source.id,
+                recordPageId: record.page.id,
+                propertyId: value.propertyId,
+                valueType: value.valueType,
+                isSet: value.isSet,
+                textValue: value.textValue ?? null,
+                numberValue: value.numberValue ?? null,
+                dateValue: value.dateValue ?? null,
+                optionId: value.optionId ?? null,
+                personUserId: value.personUserId ?? null,
+                revision: value.revision,
+                updatedById: user.id,
+                agentName: value.agentName ?? null,
+              })
+              .execute();
+          }
+          await this.refreshRecordSearchText(record.page.id, trx);
+        }
+        await this.collections.appendEvent(
+          {
+            collectionId: source.id,
+            actorId: user.id,
+            actorType: 'user',
+            operation: 'import.canonical.committed',
+            committedRevision: source.schemaRevision,
+            afterValue: { stageId: stage.id },
+          },
+          trx,
+        );
+        await trx
+          .updateTable('collectionImportStages')
+          .set({
+            collectionId: source.id,
+            status: 'committed',
+            committedAt: new Date(),
+          })
+          .where('id', '=', stage.id)
+          .execute();
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        throw new ConflictException({
+          code: 'COLLECTION_ARCHIVE_ID_CONFLICT',
+          message: 'One or more canonical IDs already exist.',
+        });
+      }
+      throw error;
+    }
+    const imported = await this.getCollection(source.id, user);
+    this.pageService.notifyCreated(imported.page);
+    await this.audit.logWithContext(
+      {
+        event: AuditEvent.COLLECTION_ARCHIVE_IMPORTED,
+        resourceType: AuditResource.COLLECTION,
+        resourceId: source.id,
+        spaceId: payload.spaceId,
+        metadata: { stageId: stage.id, sourceType: 'canonical' },
+      },
+      { workspaceId: workspace.id, actorId: user.id },
+    );
+    return { committed: true, collectionId: source.id, page: imported.page };
+  }
+
   private async validateCreatePermission(dto: CreateCollectionDto, user: User) {
     if (dto.parentPageId) {
       const parent = await this.pages.findById(dto.parentPageId);
@@ -1747,7 +2566,76 @@ export class CollectionService {
       },
       trx,
     );
+    await this.refreshRecordSearchText(dto.recordPageId, trx);
     return this.cellFromRow(saved);
+  }
+
+  private async refreshCollectionSearchText(collectionId: string) {
+    const records = await this.db
+      .selectFrom('collectionRecords')
+      .select('pageId')
+      .where('collectionId', '=', collectionId)
+      .execute();
+    await executeTx(this.db, async (trx) => {
+      for (const record of records) {
+        await this.refreshRecordSearchText(record.pageId, trx);
+      }
+    });
+  }
+
+  private async refreshRecordSearchText(
+    recordPageId: string,
+    trx: KyselyTransaction,
+  ) {
+    const values = await trx
+      .selectFrom('collectionValues as value')
+      .innerJoin(
+        'collectionProperties as property',
+        'property.id',
+        'value.propertyId',
+      )
+      .leftJoin(
+        'collectionPropertyOptions as option',
+        'option.id',
+        'value.optionId',
+      )
+      .leftJoin('users as person', 'person.id', 'value.personUserId')
+      .select([
+        'property.name as propertyName',
+        'value.valueType',
+        'value.isSet',
+        'value.textValue',
+        'value.numberValue',
+        'value.dateValue',
+        'option.name as optionName',
+        'person.name as personName',
+        'person.email as personEmail',
+      ])
+      .where('value.recordPageId', '=', recordPageId)
+      .where('property.archivedAt', 'is', null)
+      .where('value.isSet', '=', true)
+      .orderBy('property.position')
+      .execute();
+    const text = values
+      .map((value) => {
+        let display = '';
+        if (value.valueType === 'text') display = value.textValue ?? '';
+        else if (value.valueType === 'number')
+          display = String(value.numberValue ?? '');
+        else if (value.valueType === 'date')
+          display = String(value.dateValue ?? '');
+        else if (value.valueType === 'person') {
+          display = value.personName ?? value.personEmail ?? '';
+        } else display = value.optionName ?? '';
+        return display ? `${value.propertyName}: ${display}` : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+    await trx
+      .updateTable('pages')
+      .set({ collectionSearchText: text || null })
+      .where('id', '=', recordPageId)
+      .execute();
   }
 
   private async normalizeValue(
@@ -2228,4 +3116,76 @@ export class CollectionService {
       },
     );
   }
+}
+
+function parseCsv(input: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let value = '';
+  let quoted = false;
+  for (let index = 0; index < input.length; index += 1) {
+    const character = input[index];
+    if (quoted) {
+      if (character === '"' && input[index + 1] === '"') {
+        value += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        value += character;
+      }
+    } else if (character === '"') {
+      if (value.length > 0) {
+        throw new BadRequestException('Malformed CSV quote');
+      }
+      quoted = true;
+    } else if (character === ',') {
+      row.push(value);
+      value = '';
+    } else if (character === '\n') {
+      row.push(value.replace(/\r$/, ''));
+      rows.push(row);
+      row = [];
+      value = '';
+    } else {
+      value += character;
+    }
+  }
+  if (quoted) throw new BadRequestException('Unclosed CSV quote');
+  if (value.length > 0 || row.length > 0) {
+    row.push(value.replace(/\r$/, ''));
+    rows.push(row);
+  }
+  return rows;
+}
+
+function stringifyCsv(rows: string[][]): string {
+  return rows
+    .map((row) =>
+      row
+        .map((value) => {
+          const text = String(value ?? '');
+          return /[",\r\n]/.test(text)
+            ? `"${text.replaceAll('"', '""')}"`
+            : text;
+        })
+        .join(','),
+    )
+    .join('\r\n');
+}
+
+function safeFileName(value: string) {
+  return (
+    value
+      .normalize('NFKD')
+      .replace(/[^a-zA-Z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 100) || 'collection'
+  );
+}
+
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value,
+  );
 }

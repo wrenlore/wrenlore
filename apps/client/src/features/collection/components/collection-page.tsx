@@ -17,6 +17,8 @@ import {
   IconPlus,
   IconTableColumn,
   IconTrash,
+  IconHistory,
+  IconArrowsExchange,
 } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -36,6 +38,8 @@ import { FieldModal } from "./field-modal";
 import { TitleCell, ValueCell } from "./collection-cell";
 import { ViewSettings } from "./view-settings";
 import classes from "./collection.module.css";
+import { CollectionHistory } from "./collection-history";
+import { CollectionInterchange } from "./collection-interchange";
 
 const ROW_HEIGHT = 42;
 const OVERSCAN = 8;
@@ -54,6 +58,8 @@ export function CollectionPage({ page }: { page: IPage }) {
   const [fieldOpened, fieldActions] = useDisclosure(false);
   const [viewOpened, viewActions] = useDisclosure(false);
   const [archiveOpened, archiveActions] = useDisclosure(false);
+  const [historyOpened, historyActions] = useDisclosure(false);
+  const [interchangeOpened, interchangeActions] = useDisclosure(false);
 
   const view =
     collection?.views.find((candidate) => candidate.id === viewId) ??
@@ -226,6 +232,13 @@ export function CollectionPage({ page }: { page: IPage }) {
                 </Menu.Target>
                 <Menu.Dropdown>
                   <Menu.Item
+                    leftSection={<IconArrowsExchange size={16} />}
+                    onClick={interchangeActions.open}
+                  >
+                    Import and export
+                  </Menu.Item>
+                  <Menu.Divider />
+                  <Menu.Item
                     color="red"
                     leftSection={<IconTrash size={16} />}
                     onClick={archiveActions.open}
@@ -236,6 +249,14 @@ export function CollectionPage({ page }: { page: IPage }) {
               </Menu>
             </>
           )}
+          <Button
+            variant="subtle"
+            color="gray"
+            leftSection={<IconHistory size={16} />}
+            onClick={historyActions.open}
+          >
+            History
+          </Button>
         </Group>
       </div>
 
@@ -423,6 +444,16 @@ export function CollectionPage({ page }: { page: IPage }) {
           </Group>
         </Stack>
       </Modal>
+      <CollectionHistory
+        collectionId={collection.id}
+        opened={historyOpened}
+        onClose={historyActions.close}
+      />
+      <CollectionInterchange
+        collection={collection}
+        opened={interchangeOpened}
+        onClose={interchangeActions.close}
+      />
     </div>
   );
 }

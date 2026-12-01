@@ -24,6 +24,8 @@ import { hash, parseMarkdown, readBlocks } from './document-edits';
 import { jsonToMarkdown } from '../../collaboration/collaboration.util';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
+import { CollectionService } from '../collection/collection.service';
+import { InstanceSettingRepo } from '@wrenlore/db/repos/instance-setting/instance-setting.repo';
 
 @Injectable()
 export class AgentOperationsService {
@@ -39,6 +41,8 @@ export class AgentOperationsService {
     private readonly collab: CollaborationGateway,
     private readonly env: EnvironmentService,
     private readonly commentService: CommentService,
+    private readonly collections: CollectionService,
+    private readonly settings: InstanceSettingRepo,
   ) {}
 
   private summary(page: any) {
@@ -65,8 +69,13 @@ export class AgentOperationsService {
     const args: any = parsed.data;
     actor = await this.tokens.resolve(actor.tokenId, actor.workspace.id);
     if (tool.write) this.tokens.assertWrite(actor);
+    const isCollectionTool = name.includes('collection');
+    if (isCollectionTool && !(await this.settings.isCollectionsEnabled())) {
+      throw new NotFoundException('Collections are disabled');
+    }
     switch (name as McpToolName) {
-      case 'get_context':
+      case 'get_context': {
+        const collectionsEnabled = await this.settings.isCollectionsEnabled();
         return {
           user: { id: actor.user.id, name: actor.user.name },
           agentName: actor.agentName,
@@ -75,9 +84,14 @@ export class AgentOperationsService {
           access: actor.access,
           spaceIds: actor.spaceIds,
           tools: Object.entries(mcpTools)
-            .filter(([, t]) => !t.write || actor.access === 'write')
+            .filter(
+              ([toolName, candidate]) =>
+                (!candidate.write || actor.access === 'write') &&
+                (collectionsEnabled || !toolName.includes('collection')),
+            )
             .map(([n]) => n),
         };
+      }
       case 'list_spaces': {
         let query = this.db
           .selectFrom('spaces')
@@ -397,6 +411,89 @@ export class AgentOperationsService {
           nextOffset:
             rows.length > args.limit ? args.offset + args.limit : null,
         };
+      }
+      case 'read_collection': {
+        const page = await this.tokens.requirePage(actor, args.pageId);
+        return this.collections.getCollectionByPage(page.id, actor.user);
+      }
+      case 'query_collection': {
+        const page = await this.tokens.requirePage(actor, args.pageId);
+        const collection = await this.collections.getCollectionByPage(
+          page.id,
+          actor.user,
+        );
+        return this.collections.query(
+          {
+            collectionId: collection.id,
+            viewId: args.viewId,
+            cursor: args.cursor,
+            limit: args.limit,
+          },
+          actor.user,
+        );
+      }
+      case 'create_collection_record': {
+        return this.writeOnce(actor, name, args, async (_trx, current) => {
+          const page = await this.tokens.requirePage(
+            current,
+            args.pageId,
+            true,
+          );
+          const collection = await this.collections.getCollectionByPage(
+            page.id,
+            current.user,
+          );
+          const created = await this.collections.createRecord(
+            {
+              collectionId: collection.id,
+              expectedSchemaRevision: args.expectedSchemaRevision,
+              title: args.title,
+              initialValues: args.initialValues,
+            },
+            current.user,
+          );
+          return {
+            collectionId: collection.id,
+            pageId: created.page.id,
+            slugId: created.page.slugId,
+            spaceId: collection.spaceId,
+            titleRevision: created.titleRevision,
+            persisted: true,
+          };
+        });
+      }
+      case 'set_collection_value': {
+        return this.writeOnce(actor, name, args, async (_trx, current) => {
+          const page = await this.tokens.requirePage(
+            current,
+            args.pageId,
+            true,
+          );
+          await this.tokens.requirePage(current, args.recordPageId, true);
+          const collection = await this.collections.getCollectionByPage(
+            page.id,
+            current.user,
+          );
+          const cell = await this.collections.setValue(
+            {
+              collectionId: collection.id,
+              recordPageId: args.recordPageId,
+              propertyId: args.propertyId,
+              expectedRevision: args.expectedRevision,
+              value: args.value,
+              clear: args.clear,
+            },
+            current.user,
+          );
+          return {
+            collectionId: collection.id,
+            pageId: args.recordPageId,
+            spaceId: collection.spaceId,
+            propertyId: args.propertyId,
+            cell,
+            persisted: true,
+          };
+        });
       }
     }
   }
