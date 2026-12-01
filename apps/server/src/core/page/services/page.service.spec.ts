@@ -385,10 +385,21 @@ describe('PageService page permissions', () => {
         archivedAt: deletedAt,
       }),
     };
-    const update = {
+    const collectionUpdate = {
       set: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
       execute: jest.fn().mockResolvedValue(undefined),
+    };
+    const pagesUpdate = {
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      returning: jest.fn().mockReturnThis(),
+      execute: jest
+        .fn()
+        .mockResolvedValue([
+          { id: collectionPage.id },
+          { id: 'record-page-id' },
+        ]),
     };
     const eventInsert = {
       values: jest.fn().mockReturnThis(),
@@ -396,7 +407,9 @@ describe('PageService page permissions', () => {
     };
     const trx = {
       selectFrom: jest.fn().mockReturnValue(select),
-      updateTable: jest.fn().mockReturnValue(update),
+      updateTable: jest.fn((table) =>
+        table === 'pages' ? pagesUpdate : collectionUpdate,
+      ),
       insertInto: jest.fn().mockReturnValue(eventInsert),
     };
     const db = {
@@ -438,7 +451,7 @@ describe('PageService page permissions', () => {
       }),
     );
     expect(eventEmitter.emit).toHaveBeenCalledWith('page.restored', {
-      pageIds: [collectionPage.id],
+      pageIds: [collectionPage.id, 'record-page-id'],
       workspaceId: page.workspaceId,
     });
     expect(ws.emitPageScopedEvent).toHaveBeenCalledWith(

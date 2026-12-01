@@ -466,10 +466,12 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       {
         collectionId: collection.id,
         title: 'Second',
-        initialValues: { [estimate.id]: '2' },
+        initialValues: { [estimate.id]: '2', [summary.id]: null },
       },
       owner,
     );
+    const secondInfo = await service.getRecordInfo(second.page.id, owner);
+    expect(secondInfo.record.values[summary.id]).toBeUndefined();
     const third = await service.createRecord(
       {
         collectionId: collection.id,
@@ -749,6 +751,44 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       ownerEvents.some((event) => event.recordPageId === third.page.id),
     ).toBe(true);
 
+    await service.setValue(
+      {
+        collectionId: collection.id,
+        recordPageId: third.page.id,
+        propertyId: estimate.id,
+        expectedRevision: 2,
+        value: '100',
+      },
+      owner,
+    );
+    const exactSet = await service.setValue(
+      {
+        collectionId: collection.id,
+        recordPageId: first.page.id,
+        propertyId: estimate.id,
+        expectedRevision: 5,
+        value: '9007199254740993',
+      },
+      owner,
+    );
+    expect(exactSet.revision).toBe(6);
+    const exactSummary = await service.query(
+      { collectionId: collection.id, viewId: view.id, limit: 100 },
+      owner,
+    );
+    expect(exactSummary.summaries[0].value).toBe('9007199254741095');
+    const resetExactValue = await service.setValue(
+      {
+        collectionId: collection.id,
+        recordPageId: first.page.id,
+        propertyId: estimate.id,
+        expectedRevision: 6,
+        value: '15',
+      },
+      owner,
+    );
+    expect(resetExactValue.revision).toBe(7);
+
     const archiveRace = await Promise.allSettled([
       service.archiveRecord(
         { collectionId: collection.id, recordPageId: first.page.id },
@@ -771,7 +811,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
           collectionId: collection.id,
           recordPageId: first.page.id,
           propertyId: estimate.id,
-          expectedRevision: 5,
+          expectedRevision: 7,
           value: '999',
         },
         owner,
@@ -1010,6 +1050,30 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         workspace,
       ),
     ).rejects.toMatchObject({ status: 400 });
+
+    const missingRecordPageCanonical = structuredClone(canonical) as any;
+    missingRecordPageCanonical.collection.records[0].page = null;
+    const missingRecordPagePreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: missingRecordPageCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(missingRecordPagePreview.valid).toBe(false);
+
+    const missingRecordSlugCanonical = structuredClone(canonical) as any;
+    delete missingRecordSlugCanonical.collection.records[0].page.slugId;
+    const missingRecordSlugPreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: missingRecordSlugCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(missingRecordSlugPreview.valid).toBe(false);
 
     await db
       .updateTable('users')

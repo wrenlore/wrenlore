@@ -135,7 +135,10 @@ function formatSummary(
   property?: CollectionProperty,
 ) {
   if (!result || result.value === null) return "—";
-  if (typeof result.value === "number") {
+  if (
+    property?.type === "number" &&
+    (typeof result.value === "number" || typeof result.value === "string")
+  ) {
     return formatCollectionNumber(result.value, property?.config);
   }
   return result.value;

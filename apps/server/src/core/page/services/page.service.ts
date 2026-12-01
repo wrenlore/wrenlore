@@ -1150,10 +1150,14 @@ export class PageService {
           .set({ archivedAt: null, updatedAt: new Date() })
           .where('id', '=', collection.id)
           .execute();
-        await trx
+        const restoredPages = await trx
           .updateTable('pages')
           .set({ deletedAt: null, deletedById: null, updatedAt: new Date() })
-          .where('id', '=', page.id)
+          .where((eb) =>
+            eb.or([eb('id', '=', page.id), eb('parentPageId', '=', page.id)]),
+          )
+          .where('deletedAt', '=', collection.archivedAt)
+          .returning('id')
           .execute();
         await trx
           .insertInto('collectionEvents')
@@ -1173,6 +1177,7 @@ export class PageService {
           targetPageId: page.id,
           recordPageId: undefined,
           reason: 'collection.restored',
+          restoredPageIds: restoredPages.map((restoredPage) => restoredPage.id),
         };
       }
 
@@ -1227,11 +1232,12 @@ export class PageService {
         targetPageId: collectionPage.pageId,
         recordPageId: page.id,
         reason: 'record.restored',
+        restoredPageIds: [page.id],
       };
     });
 
     this.eventEmitter.emit(EventName.PAGE_RESTORED, {
-      pageIds: [page.id],
+      pageIds: restored.restoredPageIds,
       workspaceId,
     });
     if (this.wsService) {

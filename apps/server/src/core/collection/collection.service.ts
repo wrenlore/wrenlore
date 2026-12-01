@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import Decimal from 'decimal.js';
 import { generateJitteredKeyBetween } from 'fractional-indexing-jittered';
 import { sql } from 'kysely';
 import type { JsonValue } from '@wrenlore/db/types/db';
@@ -87,6 +88,8 @@ type CollectionContext = {
 };
 
 type InternalRow = CollectionResultRow & { position: string };
+
+const ExactDecimal = Decimal.clone({ precision: 80 });
 
 type SortComponent = { nullBucket: 0 | 1; value: string | null };
 
@@ -516,6 +519,7 @@ export class CollectionService {
 
       if (dto.initialValues) {
         for (const [propertyId, value] of Object.entries(dto.initialValues)) {
+          if (value === null) continue;
           await this.writeValueInTransaction(
             {
               collectionId: collection.id,
@@ -2318,6 +2322,18 @@ export class CollectionService {
         'Collection page title must be a string of at most 255 characters.',
       );
     }
+    if (
+      typeof collection.page?.slugId !== 'string' ||
+      !collection.page.slugId.trim()
+    ) {
+      error('Collection page needs a non-empty slug ID.');
+    }
+    if (
+      collection.page?.textContent !== null &&
+      typeof collection.page?.textContent !== 'string'
+    ) {
+      error('Collection page text content must be a string or null.');
+    }
 
     const propertyTypes = new Map<string, CollectionPropertyType>();
     const optionIds = new Map<string, Set<string>>();
@@ -2407,12 +2423,28 @@ export class CollectionService {
       person: 'personUserId',
     };
     for (const record of collection.records ?? []) {
-      add(record?.page?.id, 'Record page');
+      const recordPage = record?.page;
+      add(recordPage?.id, 'Record page');
+      if (!recordPage || typeof recordPage !== 'object') {
+        error('Every record needs a page.');
+        continue;
+      }
+      const recordPageId =
+        typeof recordPage.id === 'string' ? recordPage.id : '(unknown)';
       if (
-        typeof record?.page?.title !== 'string' ||
-        record.page.title.length > 255
+        typeof recordPage.title !== 'string' ||
+        recordPage.title.length > 255
       ) {
         error('Every record page needs a title of at most 255 characters.');
+      }
+      if (typeof recordPage.slugId !== 'string' || !recordPage.slugId.trim()) {
+        error(`Record ${recordPageId} needs a non-empty slug ID.`);
+      }
+      if (
+        recordPage.textContent !== null &&
+        typeof recordPage.textContent !== 'string'
+      ) {
+        error(`Record ${recordPageId} text content must be a string or null.`);
       }
       if (typeof record?.position !== 'string' || !record.position) {
         error(
@@ -2445,7 +2477,7 @@ export class CollectionService {
         }
         if (seenProperties.has(value.propertyId)) {
           error(
-            `Record ${record.page.id} has more than one value for property ${value.propertyId}.`,
+            `Record ${recordPageId} has more than one value for property ${value.propertyId}.`,
           );
         }
         seenProperties.add(value.propertyId);
@@ -3515,9 +3547,16 @@ export class CollectionService {
         }
         default: {
           const numbers = filled
-            .map((state) => Number(state.value))
-            .filter((number) => Number.isFinite(number))
-            .sort((left, right) => left - right);
+            .map((state) => {
+              try {
+                const number = new ExactDecimal(String(state.value));
+                return number.isFinite() ? number : null;
+              } catch {
+                return null;
+              }
+            })
+            .filter((number): number is Decimal => number !== null)
+            .sort((left, right) => left.comparedTo(right));
           value = this.numericSummary(summary.function, numbers);
         }
       }
@@ -3527,37 +3566,58 @@ export class CollectionService {
 
   private numericSummary(
     operation: CollectionSummaryFunction,
-    numbers: number[],
-  ): number | null {
+    numbers: Decimal[],
+  ): string | number | null {
     if (numbers.length === 0) return null;
-    const sum = numbers.reduce((total, number) => total + number, 0);
+    const sum = numbers.reduce(
+      (total, number) => total.plus(number),
+      new ExactDecimal(0),
+    );
+    let result: Decimal;
     switch (operation) {
       case 'sum':
-        return sum;
+        result = sum;
+        break;
       case 'average':
-        return sum / numbers.length;
+        result = sum.div(numbers.length);
+        break;
       case 'min':
-        return numbers[0];
+        result = numbers[0];
+        break;
       case 'max':
-        return numbers.at(-1)!;
+        result = numbers.at(-1)!;
+        break;
       case 'median': {
         const middle = Math.floor(numbers.length / 2);
-        return numbers.length % 2 === 0
-          ? (numbers[middle - 1] + numbers[middle]) / 2
-          : numbers[middle];
+        result =
+          numbers.length % 2 === 0
+            ? numbers[middle - 1].plus(numbers[middle]).div(2)
+            : numbers[middle];
+        break;
       }
       case 'range':
-        return numbers.at(-1)! - numbers[0];
+        result = numbers.at(-1)!.minus(numbers[0]);
+        break;
       case 'stddev': {
-        const mean = sum / numbers.length;
-        const variance =
-          numbers.reduce((total, number) => total + (number - mean) ** 2, 0) /
-          numbers.length;
-        return Math.sqrt(variance);
+        const mean = sum.div(numbers.length);
+        const variance = numbers
+          .reduce(
+            (total, number) => total.plus(number.minus(mean).pow(2)),
+            new ExactDecimal(0),
+          )
+          .div(numbers.length);
+        result = variance.sqrt();
+        break;
       }
       default:
         return null;
     }
+    const text = result.toString();
+    const numeric = Number(text);
+    return Number.isFinite(numeric) &&
+      new ExactDecimal(numeric.toString()).eq(result)
+      ? numeric
+      : text;
   }
 
   private groupResults(

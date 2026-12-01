@@ -28,6 +28,7 @@ import { currentUserAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { searchSpotlight } from "@/features/search/constants.ts";
 import { useQueryClient } from "@tanstack/react-query";
+import { getPageById } from "@/features/page/services/page-service";
 
 export interface TitleEditorProps {
   pageId: string;
@@ -52,6 +53,10 @@ export function TitleEditor({
   const pageEditor = useAtomValue(pageEditorAtom);
   const queryClient = useQueryClient();
   const titleRevision = useRef(expectedTitleRevision);
+  const latestServerRevision = useRef(expectedTitleRevision);
+  const latestServerTitle = useRef(title);
+  const previousServerTitle = useRef(title);
+  const previousPageId = useRef(pageId);
   const [, setTitleEditor] = useAtom(titleEditorAtom);
   const emit = useQueryEmit();
   const navigate = useNavigate();
@@ -59,10 +64,6 @@ export function TitleEditor({
   const [currentUser] = useAtom(currentUserAtom);
   const userPageEditMode =
     currentUser?.user?.settings?.preferences?.pageEditMode ?? PageEditMode.Edit;
-
-  useEffect(() => {
-    titleRevision.current = expectedTitleRevision;
-  }, [expectedTitleRevision]);
 
   const titleEditor = useEditor({
     extensions: [
@@ -113,6 +114,26 @@ export function TitleEditor({
   });
 
   useEffect(() => {
+    const pageChanged = previousPageId.current !== pageId;
+    const wasClean =
+      !titleEditor || titleEditor.getText() === previousServerTitle.current;
+
+    latestServerTitle.current = title;
+    latestServerRevision.current = expectedTitleRevision;
+
+    if (pageChanged || wasClean) {
+      titleRevision.current = expectedTitleRevision;
+      if (titleEditor && titleEditor.getText() !== title) {
+        titleEditor.commands.setContent(title);
+      }
+    }
+
+    previousServerTitle.current = title;
+    previousPageId.current = pageId;
+    if (pageChanged) setActivePageId(pageId);
+  }, [expectedTitleRevision, pageId, title, titleEditor]);
+
+  useEffect(() => {
     const anchorId = window.location.hash
       ? window.location.hash.substring(1)
       : undefined;
@@ -140,7 +161,10 @@ export function TitleEditor({
       .then((page) => {
         if (page.titleRevision !== undefined) {
           titleRevision.current = page.titleRevision;
+          latestServerRevision.current = page.titleRevision;
         }
+        latestServerTitle.current = page.title ?? "";
+        previousServerTitle.current = page.title ?? "";
         const event: UpdateEvent = {
           operation: "updateOne",
           spaceId: page.spaceId,
@@ -161,21 +185,37 @@ export function TitleEditor({
         localEmitter.emit("message", event);
         emit(event);
       })
-      .catch(() => {
-        void queryClient.invalidateQueries({ queryKey: ["pages", pageId] });
-        void queryClient.invalidateQueries({
-          queryKey: ["collection-record", pageId],
-        });
+      .catch(async () => {
+        try {
+          const latestPage = await getPageById({ pageId });
+          if (previousPageId.current !== pageId) return;
+          const latestTitle = latestPage.title ?? "";
+          latestServerTitle.current = latestTitle;
+          previousServerTitle.current = latestTitle;
+          if (latestPage.titleRevision !== undefined) {
+            latestServerRevision.current = latestPage.titleRevision;
+          }
+          titleRevision.current = latestServerRevision.current;
+          if (titleEditor.getText() !== latestTitle) {
+            titleEditor.commands.setContent(latestTitle);
+          }
+          updatePageData(latestPage);
+        } catch {
+          if (previousPageId.current !== pageId) return;
+          titleRevision.current = latestServerRevision.current;
+          if (titleEditor.getText() !== latestServerTitle.current) {
+            titleEditor.commands.setContent(latestServerTitle.current);
+          }
+        } finally {
+          void queryClient.invalidateQueries({ queryKey: ["pages", pageId] });
+          void queryClient.invalidateQueries({
+            queryKey: ["collection-record", pageId],
+          });
+        }
       });
-  }, [pageId, title, titleEditor]);
+  }, [activePageId, pageId, title, titleEditor]);
 
   const debounceUpdate = useDebouncedCallback(saveTitle, 500);
-
-  useEffect(() => {
-    if (titleEditor && title !== titleEditor.getText()) {
-      titleEditor.commands.setContent(title);
-    }
-  }, [pageId, title, titleEditor]);
 
   useEffect(() => {
     setTimeout(() => {

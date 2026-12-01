@@ -40,8 +40,11 @@ function useCollectionWriteInvalidation(collectionId?: string) {
   const client = useQueryClient();
   return async () => {
     await Promise.all([
-      client.invalidateQueries({ queryKey: ["collection", collectionId] }),
+      client.invalidateQueries({ queryKey: ["collection"] }),
       client.invalidateQueries({ queryKey: ["collection-rows", collectionId] }),
+      client.invalidateQueries({
+        queryKey: ["collection-events", collectionId],
+      }),
       client.invalidateQueries({ queryKey: ["collection-record"] }),
       client.invalidateQueries({ queryKey: ["pages"] }),
     ]);
