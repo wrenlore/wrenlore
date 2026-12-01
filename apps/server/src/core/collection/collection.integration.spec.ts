@@ -739,19 +739,43 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       ownerEvents.some((event) => event.recordPageId === third.page.id),
     ).toBe(true);
 
-    await service.archiveRecord(
-      { collectionId: collection.id, recordPageId: first.page.id },
-      owner,
-    );
+    const archiveRace = await Promise.allSettled([
+      service.archiveRecord(
+        { collectionId: collection.id, recordPageId: first.page.id },
+        owner,
+      ),
+      service.archiveRecord(
+        { collectionId: collection.id, recordPageId: first.page.id },
+        owner,
+      ),
+    ]);
+    expect(
+      archiveRace.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(
+      archiveRace.filter((result) => result.status === 'rejected'),
+    ).toHaveLength(1);
     const afterRecordArchive = await service.query(
       { collectionId: collection.id, viewId: view.id, limit: 100 },
       owner,
     );
     expect(afterRecordArchive.total).toBe(2);
-    await service.restoreRecord(
-      { collectionId: collection.id, recordPageId: first.page.id },
-      owner,
-    );
+    const restoreRace = await Promise.allSettled([
+      service.restoreRecord(
+        { collectionId: collection.id, recordPageId: first.page.id },
+        owner,
+      ),
+      service.restoreRecord(
+        { collectionId: collection.id, recordPageId: first.page.id },
+        owner,
+      ),
+    ]);
+    expect(
+      restoreRace.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(
+      restoreRace.filter((result) => result.status === 'rejected'),
+    ).toHaveLength(1);
     const afterRecordRestore = await service.query(
       { collectionId: collection.id, viewId: view.id, limit: 100 },
       owner,

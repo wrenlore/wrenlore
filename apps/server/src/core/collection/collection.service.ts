@@ -557,6 +557,17 @@ export class CollectionService {
         true,
       );
       if (!record) throw new NotFoundException('Record not found');
+      const currentPage = await this.pages.findById(dto.recordPageId, {
+        trx,
+        withLock: true,
+      });
+      if (
+        !currentPage ||
+        currentPage.deletedAt ||
+        currentPage.kind !== 'collection_record'
+      ) {
+        throw new NotFoundException('Active record page not found');
+      }
       const values = await trx
         .selectFrom('collectionValues')
         .selectAll()
@@ -570,7 +581,7 @@ export class CollectionService {
           actorType: 'user',
           operation: 'record.archived',
           beforeValue: {
-            title: page.title ?? '',
+            title: currentPage.title ?? '',
             titleRevision: Number(record.titleRevision),
             values: values.map((value) => this.cellFromRow(value)),
           } as JsonValue,
@@ -612,6 +623,17 @@ export class CollectionService {
         true,
       );
       if (!record) throw new NotFoundException('Record membership not found');
+      const currentPage = await this.pages.findById(dto.recordPageId, {
+        trx,
+        withLock: true,
+      });
+      if (
+        !currentPage ||
+        !currentPage.deletedAt ||
+        currentPage.kind !== 'collection_record'
+      ) {
+        throw new NotFoundException('Archived record not found');
+      }
       await trx
         .updateTable('pages')
         .set({ deletedAt: null, deletedById: null, updatedAt: new Date() })
@@ -624,7 +646,7 @@ export class CollectionService {
           actorId: user.id,
           actorType: 'user',
           operation: 'record.restored',
-          beforeValue: { archivedAt: page.deletedAt.toISOString() },
+          beforeValue: { archivedAt: currentPage.deletedAt.toISOString() },
           afterValue: { archivedAt: null },
         },
         trx,

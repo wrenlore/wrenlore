@@ -1181,7 +1181,16 @@ export class PageService {
         .where('pageId', '=', page.id)
         .forUpdate()
         .executeTakeFirst();
-      if (!record || !page.deletedAt) {
+      const currentPage = await this.pageRepo.findById(page.id, {
+        trx,
+        withLock: true,
+      });
+      if (
+        !record ||
+        !currentPage ||
+        !currentPage.deletedAt ||
+        currentPage.kind !== 'collection_record'
+      ) {
         throw new BadRequestException('Record restore state is inconsistent');
       }
       const collectionPage = await trx
@@ -1208,7 +1217,7 @@ export class PageService {
           actorId: userId,
           actorType: 'user',
           operation: 'record.restored',
-          beforeValue: { archivedAt: page.deletedAt.toISOString() },
+          beforeValue: { archivedAt: currentPage.deletedAt.toISOString() },
           afterValue: { archivedAt: null },
         })
         .execute();
