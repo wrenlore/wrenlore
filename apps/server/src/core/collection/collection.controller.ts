@@ -63,8 +63,10 @@ export class CollectionController {
 
   @HttpCode(HttpStatus.OK)
   @Post('status')
-  async status() {
-    return { enabled: await this.settings.isCollectionsEnabled() };
+  async status(@AuthWorkspace() workspace: Workspace) {
+    return {
+      enabled: await this.settings.isCollectionsEnabled(workspace.id),
+    };
   }
 
   @HttpCode(HttpStatus.OK)
@@ -80,8 +82,8 @@ export class CollectionController {
     ) {
       throw new ForbiddenException();
     }
-    const before = await this.settings.isCollectionsEnabled();
-    await this.settings.setCollectionsEnabled(dto.enabled);
+    const before = await this.settings.isCollectionsEnabled(workspace.id);
+    await this.settings.setCollectionsEnabled(workspace.id, dto.enabled);
     if (before !== dto.enabled) {
       await this.audit.log({
         event: AuditEvent.INSTANCE_COLLECTIONS_SETTING_UPDATED,

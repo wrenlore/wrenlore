@@ -70,12 +70,17 @@ export class AgentOperationsService {
     actor = await this.tokens.resolve(actor.tokenId, actor.workspace.id);
     if (tool.write) this.tokens.assertWrite(actor);
     const isCollectionTool = name.includes('collection');
-    if (isCollectionTool && !(await this.settings.isCollectionsEnabled())) {
+    if (
+      isCollectionTool &&
+      !(await this.settings.isCollectionsEnabled(actor.workspace.id))
+    ) {
       throw new NotFoundException('Collections are disabled');
     }
     switch (name as McpToolName) {
       case 'get_context': {
-        const collectionsEnabled = await this.settings.isCollectionsEnabled();
+        const collectionsEnabled = await this.settings.isCollectionsEnabled(
+          actor.workspace.id,
+        );
         return {
           user: { id: actor.user.id, name: actor.user.name },
           agentName: actor.agentName,

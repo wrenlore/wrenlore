@@ -19,6 +19,7 @@ export interface IPage {
   deletedAt: Date;
   position: string;
   hasChildren: boolean;
+  titleRevision?: number;
   canEdit?: boolean;
   creator: ICreator;
   lastUpdatedBy: ILastUpdatedBy;
@@ -79,6 +80,7 @@ export interface IPageInput {
   coverPhoto: string;
   position: string;
   isLocked: boolean;
+  expectedTitleRevision?: number;
 }
 
 export interface IExportPageParams {

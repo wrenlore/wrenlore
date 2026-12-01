@@ -52,7 +52,9 @@ export class McpController {
       },
     );
     server.setRequestHandler(ListToolsRequestSchema, async () => {
-      const collectionsEnabled = await this.settings.isCollectionsEnabled();
+      const collectionsEnabled = await this.settings.isCollectionsEnabled(
+        actor.workspace.id,
+      );
       return {
         tools: Object.entries(mcpTools)
           .filter(

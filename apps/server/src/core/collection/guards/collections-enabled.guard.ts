@@ -10,10 +10,15 @@ import { InstanceSettingRepo } from '@wrenlore/db/repos/instance-setting/instanc
 export class CollectionsEnabledGuard implements CanActivate {
   constructor(private readonly settings: InstanceSettingRepo) {}
 
-  async canActivate(_context: ExecutionContext): Promise<boolean> {
-    if (!(await this.settings.isCollectionsEnabled())) {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest();
+    const workspaceId = request.raw?.workspaceId ?? request.user?.workspace?.id;
+    if (
+      !workspaceId ||
+      !(await this.settings.isCollectionsEnabled(workspaceId))
+    ) {
       throw new NotFoundException(
-        'Collections is not enabled on this instance',
+        'Collections is not enabled in this workspace',
       );
     }
     return true;

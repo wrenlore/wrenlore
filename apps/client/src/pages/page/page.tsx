@@ -14,6 +14,7 @@ import { Button } from "@mantine/core";
 import { Link } from "react-router";
 import { ErrorBoundary } from "react-error-boundary";
 import { CollectionPage } from "@/features/collection/components/collection-page";
+import { useCollectionRecord } from "@/features/collection/queries/collection-query";
 import { RecordProperties } from "@/features/collection/components/record-properties";
 const MemoizedFullEditor = React.memo(FullEditor);
 const MemoizedPageHeader = React.memo(PageHeader);
@@ -58,6 +59,9 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
     error,
   } = usePageQuery({ pageId: extractPageSlugId(pageSlug) });
   const { data: space } = useGetSpaceBySlugQuery(page?.space?.slug);
+  const { data: collectionRecord } = useCollectionRecord(
+    page?.kind === "collection_record" ? page.id : undefined,
+  );
 
   const canEdit = page?.permissions?.canEdit ?? false;
 
@@ -121,6 +125,8 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
               slugId={page.slugId}
               spaceSlug={page?.space?.slug}
               editable={canEdit}
+              expectedTitleRevision={collectionRecord?.record.titleRevision}
+              requireTitleRevision={page.kind === "collection_record"}
             />
             <MemoizedHistoryModal pageId={page.id} />
           </>

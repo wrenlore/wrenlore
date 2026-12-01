@@ -16,6 +16,8 @@ export interface FullEditorProps {
   content: string;
   spaceSlug: string;
   editable: boolean;
+  expectedTitleRevision?: number;
+  requireTitleRevision?: boolean;
 }
 
 export function FullEditor({
@@ -25,6 +27,8 @@ export function FullEditor({
   content,
   spaceSlug,
   editable,
+  expectedTitleRevision,
+  requireTitleRevision = false,
 }: FullEditorProps) {
   const [user] = useAtom(userAtom);
   const fullPageWidth = user.settings?.preferences?.fullPageWidth;
@@ -40,7 +44,11 @@ export function FullEditor({
         slugId={slugId}
         title={title}
         spaceSlug={spaceSlug}
-        editable={editable}
+        editable={
+          editable &&
+          (!requireTitleRevision || expectedTitleRevision !== undefined)
+        }
+        expectedTitleRevision={expectedTitleRevision}
       />
       <MemoizedPageEditor
         pageId={pageId}

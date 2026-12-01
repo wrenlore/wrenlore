@@ -1728,7 +1728,21 @@ export class CollectionService {
 
   async events(dto: CollectionEventsDto, user: User) {
     await this.loadContext(dto.collectionId, user, false);
-    return this.collections.listEvents(dto.collectionId, dto.limit ?? 50);
+    return this.db
+      .selectFrom('collectionEvents as e')
+      .leftJoin('pages as p', 'p.id', 'e.recordPageId')
+      .selectAll('e')
+      .where('e.collectionId', '=', dto.collectionId)
+      .where((eb) =>
+        eb.or([
+          eb('e.recordPageId', 'is', null),
+          this.authorizedPagePredicate(user.id),
+        ]),
+      )
+      .orderBy('e.createdAt', 'desc')
+      .orderBy('e.id', 'desc')
+      .limit(dto.limit ?? 50)
+      .execute();
   }
 
   async exportCsv(collectionId: string, user: User) {

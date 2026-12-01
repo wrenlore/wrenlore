@@ -204,7 +204,17 @@ describe('PageService page permissions', () => {
       values: jest.fn().mockReturnThis(),
       execute: jest.fn().mockResolvedValue(undefined),
     };
+    const recordSelect = {
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      forUpdate: jest.fn().mockReturnThis(),
+      executeTakeFirst: jest.fn().mockResolvedValue({
+        collectionId: 'collection-id',
+        titleRevision: '3',
+      }),
+    };
     const trx = {
+      selectFrom: jest.fn().mockReturnValue(recordSelect),
       updateTable: jest.fn().mockReturnValue(recordUpdate),
       insertInto: jest.fn().mockReturnValue(eventInsert),
     };
@@ -243,11 +253,15 @@ describe('PageService page permissions', () => {
 
     const result = await service.update(
       current,
-      { pageId: current.id, title: 'After' },
+      {
+        pageId: current.id,
+        title: 'After',
+        expectedTitleRevision: 3,
+      },
       authUser,
     );
 
-    expect(result).toBe(updated);
+    expect(result).toEqual({ ...updated, titleRevision: 4 });
     expect(pageRepo.updatePage).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'After', lastUpdatedById: authUser.id }),
       current.id,
@@ -275,6 +289,150 @@ describe('PageService page permissions', () => {
         collectionId: 'collection-id',
         recordPageId: current.id,
         titleRevision: 4,
+      }),
+    );
+  });
+
+  it('rejects a stale generic record-title update before changing the page', async () => {
+    const current = {
+      ...page,
+      kind: 'collection_record',
+      parentPageId: 'collection-page-id',
+      title: 'Current title',
+      icon: null,
+      contributorIds: [],
+    } as any;
+    const recordSelect = {
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      forUpdate: jest.fn().mockReturnThis(),
+      executeTakeFirst: jest.fn().mockResolvedValue({
+        collectionId: 'collection-id',
+        titleRevision: '5',
+      }),
+    };
+    const trx = { selectFrom: jest.fn().mockReturnValue(recordSelect) };
+    const db = {
+      transaction: jest.fn().mockReturnValue({
+        execute: jest.fn((callback) => callback(trx)),
+      }),
+    };
+    const pageRepo = {
+      findById: jest.fn().mockResolvedValue(current),
+      updatePage: jest.fn(),
+    };
+    const queue = { add: jest.fn().mockResolvedValue(undefined) };
+    const service = new PageService(
+      pageRepo as any,
+      {} as any,
+      {} as any,
+      db as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      queue as any,
+      queue as any,
+      queue as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+
+    await expect(
+      service.update(
+        current,
+        {
+          pageId: current.id,
+          title: 'Stale title',
+          expectedTitleRevision: 4,
+        },
+        authUser,
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'COLLECTION_TITLE_CONFLICT' }),
+    });
+    expect(pageRepo.updatePage).not.toHaveBeenCalled();
+  });
+
+  it('restores a Collection page and its structured lifecycle atomically', async () => {
+    const deletedAt = new Date('2026-12-01T10:00:00Z');
+    const collectionPage = {
+      ...page,
+      kind: 'collection',
+      deletedAt,
+    } as any;
+    const select = {
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      forUpdate: jest.fn().mockReturnThis(),
+      executeTakeFirst: jest.fn().mockResolvedValue({
+        id: 'collection-id',
+        schemaRevision: '7',
+        archivedAt: deletedAt,
+      }),
+    };
+    const update = {
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue(undefined),
+    };
+    const eventInsert = {
+      values: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue(undefined),
+    };
+    const trx = {
+      selectFrom: jest.fn().mockReturnValue(select),
+      updateTable: jest.fn().mockReturnValue(update),
+      insertInto: jest.fn().mockReturnValue(eventInsert),
+    };
+    const db = {
+      transaction: jest.fn().mockReturnValue({
+        execute: jest.fn((callback) => callback(trx)),
+      }),
+    };
+    const pageRepo = { restorePage: jest.fn() };
+    const queue = { add: jest.fn().mockResolvedValue(undefined) };
+    const eventEmitter = { emit: jest.fn() };
+    const ws = { emitPageScopedEvent: jest.fn().mockResolvedValue(undefined) };
+    const service = new PageService(
+      pageRepo as any,
+      {} as any,
+      {} as any,
+      db as any,
+      {} as any,
+      queue as any,
+      queue as any,
+      queue as any,
+      eventEmitter as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      ws as any,
+    );
+
+    await service.restorePage(collectionPage, authUser.id, page.workspaceId);
+
+    expect(pageRepo.restorePage).not.toHaveBeenCalled();
+    expect(trx.updateTable).toHaveBeenCalledWith('collections');
+    expect(trx.updateTable).toHaveBeenCalledWith('pages');
+    expect(eventInsert.values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collectionId: 'collection-id',
+        operation: 'collection.restored',
+        beforeValue: { archivedAt: deletedAt.toISOString() },
+        afterValue: { archivedAt: null },
+      }),
+    );
+    expect(eventEmitter.emit).toHaveBeenCalledWith('page.restored', {
+      pageIds: [collectionPage.id],
+      workspaceId: page.workspaceId,
+    });
+    expect(ws.emitPageScopedEvent).toHaveBeenCalledWith(
+      collectionPage.spaceId,
+      collectionPage.id,
+      expect.objectContaining({
+        collectionId: 'collection-id',
+        reason: 'collection.restored',
       }),
     );
   });

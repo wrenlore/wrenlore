@@ -265,20 +265,47 @@ async function main() {
     await page.getByLabel("Open Alpha rollout").click();
     await page.getByLabel("Collection properties").waitFor();
     assert.equal(
-      await page
-        .getByLabel("Collection properties")
-        .getByRole("textbox", { name: "Estimate" })
-        .inputValue(),
-      "42.50",
+      Number(
+        await page
+          .getByLabel("Collection properties")
+          .getByRole("textbox", { name: "Estimate" })
+          .inputValue(),
+      ),
+      42.5,
+    );
+    const recordTitle = page.locator('.page-title [contenteditable="true"]');
+    await recordTitle.waitFor();
+    const pageTitleResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/pages/update") &&
+        response.request().method() === "POST",
+    );
+    await recordTitle.fill("Alpha rollout revised");
+    const pageTitleResponse = await pageTitleResponsePromise;
+    assert.equal(pageTitleResponse.ok(), true);
+    assert.equal(
+      pageTitleResponse.request().postDataJSON().expectedTitleRevision,
+      1,
+      "record-page title updates carry the Collection title revision",
+    );
+    assert.equal(
+      (await responseData(pageTitleResponse)).titleRevision,
+      2,
+      "record-page title updates return the committed title revision",
     );
     await page.goBack();
+    await page.reload();
     await page.getByRole("grid").waitFor();
+    await page.getByLabel("Open Alpha rollout revised").waitFor();
 
     await page.getByRole("button", { name: "History" }).click();
     const historyDialog = page.getByRole("dialog", {
       name: "Collection history",
     });
-    await historyDialog.getByText("Title Updated", { exact: true }).waitFor();
+    await historyDialog
+      .getByText("Title Updated", { exact: true })
+      .first()
+      .waitFor();
     await historyDialog.getByText("Value Set", { exact: true }).waitFor();
     await historyDialog.locator("button").first().click();
 
@@ -450,7 +477,7 @@ async function main() {
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(serverErrors, []);
     console.log(
-      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, isolated header sort/context menu, focus-only clear controls, full-result summary, typed edit, keyboard cancel/commit, record page, history, CSV preview/commit, 10k bounded scroll, narrow viewport, touch tap/scroll",
+      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, isolated header sort/context menu, focus-only clear controls, full-result summary, typed edit, keyboard cancel/commit, revision-safe record page, history, CSV preview/commit, 10k bounded scroll, narrow viewport, touch tap/scroll",
     );
   } finally {
     await sql?.end({ timeout: 5 });

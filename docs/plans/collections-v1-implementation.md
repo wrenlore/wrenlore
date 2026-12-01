@@ -8,7 +8,7 @@ The implementation was developed in reviewable checkpoints against disposable Po
 
 ## Implementation result
 
-Status: release candidate implemented and verified. The product remains dark by default through `collections.enabled=false`; enabling it is an explicit workspace-owner decision.
+Status: release candidate implemented and verified. The product remains dark by default through a workspace-scoped `collections.enabled` setting; enabling it is an explicit workspace-owner decision.
 
 The built v1 follows the frozen contract:
 
@@ -95,17 +95,17 @@ Fix every discovered blocker, rerun the affected layer plus regression gates and
 
 Evidence was collected in an isolated worktree against disposable PostgreSQL and Redis services. Hosted checks must run again on the exact pull-request head before merge.
 
-| Gate                     | Observed result                                                                                                                                                                                                                                                        |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server regression        | 42 suites passed, 2 opt-in suites skipped; 311 tests passed, 14 skipped                                                                                                                                                                                                |
-| Production builds        | Server Nest build passed; client TypeScript + Vite build passed on Node 22.23.4                                                                                                                                                                                        |
-| Migration                | Full clean migration passed; Collections down migration passed; reapply passed; production-shaped document backfill and constraints passed                                                                                                                             |
-| Real PostgreSQL vertical | CRUD, all six scalar types, clear semantics, authorization, full-result summaries, stale cursors, archive/restore, CSV and canonical round trips passed                                                                                                                |
-| Concurrency              | Independent-cell writes both committed; same-cell and same-view races produced one winner and one explicit conflict                                                                                                                                                    |
-| Agent/MCP                | Feature gating, revision/idempotency schemas, atomic rollback, shared-transaction writes and agent-attributed events passed                                                                                                                                            |
-| 10,000-record run        | 10,004 total records; 100-row permission-aware query with a full-result summary measured 244 ms; edit and invalidation passed                                                                                                                                          |
-| Browser behaviour        | Clean setup, feature gate, property auto-visibility, drag resize/reorder, three-state header sorting, full-result Sum, typed edit, Enter/Escape, record page, history, CSV preview/commit, bounded 10k scroll, 390 px viewport and touch tap/scroll passed in Chromium |
-| Feature-off              | Fresh database exposed no Collections creation surface until the owner enabled the setting; guarded server/MCP paths remained unavailable                                                                                                                              |
+| Gate                     | Observed result                                                                                                                                                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server regression        | 43 suites passed, 2 opt-in suites skipped; 315 tests passed, 14 skipped                                                                                                                                                                                                                                             |
+| Production builds        | Server Nest build passed; client TypeScript + Vite build passed on Node 22.23.4                                                                                                                                                                                                                                     |
+| Migration                | Full clean migration passed; Collections down migration passed; reapply passed; production-shaped document backfill and constraints passed                                                                                                                                                                          |
+| Real PostgreSQL vertical | CRUD, all six scalar types, clear semantics, authorization, full-result summaries, stale cursors, archive/restore, CSV and canonical round trips passed                                                                                                                                                             |
+| Concurrency              | Independent-cell writes both committed; same-cell and same-view races produced one winner and one explicit conflict                                                                                                                                                                                                 |
+| Agent/MCP                | Feature gating, revision/idempotency schemas, atomic rollback, shared-transaction writes and agent-attributed events passed                                                                                                                                                                                         |
+| 10,000-record run        | 10,004 total records; 100-row permission-aware query with a full-result summary measured 232 ms; edit and invalidation passed                                                                                                                                                                                       |
+| Browser behaviour        | Clean setup, feature gate, property auto-visibility, drag resize/reorder, three-state header sorting, full-result Sum, typed edit, Enter/Escape, revision-safe record-page title edit, permission-filtered history, CSV preview/commit, bounded 10k scroll, 390 px viewport and touch tap/scroll passed in Chromium |
+| Feature-off              | Fresh database exposed no Collections creation surface until the owner enabled the setting; guarded server/MCP paths remained unavailable                                                                                                                                                                           |
 
 Retained commands:
 
@@ -147,6 +147,11 @@ The second hands-on acceptance pass found two final interaction defects. The sum
 - Put the header and rows in one two-axis scroller so narrow views keep aligned columns instead of clipping the body.
 - Moved MCP record/value mutations into the request-key transaction and added agent attribution to structured events.
 - Rejected malformed canonical typed values during staging and normalized canonical dates to stable `YYYY-MM-DD` values.
+- Hid Collection MCP tools during discovery as well as execution while the workspace feature is disabled.
+- Scoped Collection enablement to the authenticated workspace, preventing one workspace owner from changing another workspace's feature state.
+- Filtered structured history through the same record-page authorization predicate used by Collection queries.
+- Routed generic trash restores for Collection pages and records through atomic structured lifecycle updates and events.
+- Added compare-and-swap protection to record-page header title edits so they cannot overwrite a newer Table title.
 
 ## Release boundary
 

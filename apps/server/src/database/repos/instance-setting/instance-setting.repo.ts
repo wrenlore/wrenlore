@@ -6,6 +6,10 @@ import { KyselyDB } from '@wrenlore/db/types/kysely.types';
 export const MFA_POLICY_SETTING_KEY = 'mfa_policy';
 export const COLLECTIONS_ENABLED_SETTING_KEY = 'collections.enabled';
 
+function collectionsSettingKey(workspaceId: string): string {
+  return `${COLLECTIONS_ENABLED_SETTING_KEY}:${workspaceId}`;
+}
+
 export type MfaPolicy = {
   requireForLocalAccounts: boolean;
 };
@@ -54,21 +58,21 @@ export class InstanceSettingRepo {
       .executeTakeFirst();
   }
 
-  async isCollectionsEnabled(): Promise<boolean> {
+  async isCollectionsEnabled(workspaceId: string): Promise<boolean> {
     const row = await this.db
       .selectFrom('instanceSettings')
       .select('value')
-      .where('key', '=', COLLECTIONS_ENABLED_SETTING_KEY)
+      .where('key', '=', collectionsSettingKey(workspaceId))
       .executeTakeFirst();
 
     return row?.value?.['enabled'] === true;
   }
 
-  async setCollectionsEnabled(enabled: boolean) {
+  async setCollectionsEnabled(workspaceId: string, enabled: boolean) {
     return this.db
       .insertInto('instanceSettings')
       .values({
-        key: COLLECTIONS_ENABLED_SETTING_KEY,
+        key: collectionsSettingKey(workspaceId),
         value: { enabled },
       })
       .onConflict((oc) =>

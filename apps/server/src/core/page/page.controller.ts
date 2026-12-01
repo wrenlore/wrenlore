@@ -38,6 +38,7 @@ import {
 } from '../casl/interfaces/space-ability.type';
 import SpaceAbilityFactory from '../casl/abilities/space-ability.factory';
 import { PageRepo } from '@wrenlore/db/repos/page/page.repo';
+import { InstanceSettingRepo } from '@wrenlore/db/repos/instance-setting/instance-setting.repo';
 import { RecentPageDto } from './dto/recent-page.dto';
 import { DuplicatePageDto } from './dto/duplicate-page.dto';
 import { DeletedPageDto } from './dto/deleted-page.dto';
@@ -61,6 +62,7 @@ export class PageController {
     private readonly pageHistoryService: PageHistoryService,
     private readonly spaceAbility: SpaceAbilityFactory,
     private readonly pageAccessService: PageAccessService,
+    private readonly settings: InstanceSettingRepo,
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
   ) {}
 
@@ -208,10 +210,7 @@ export class PageController {
 
   @HttpCode(HttpStatus.OK)
   @Post('/permissions/info')
-  async getPagePermissions(
-    @Body() dto: PageIdDto,
-    @AuthUser() user: User,
-  ) {
+  async getPagePermissions(@Body() dto: PageIdDto, @AuthUser() user: User) {
     const page = await this.pageRepo.findById(dto.pageId);
     if (!page) {
       throw new NotFoundException('Page not found');
@@ -363,7 +362,16 @@ export class PageController {
     // make sure they have page level access to the page
     await this.pageAccessService.validateCanEdit(page, user);
 
-    await this.pageRepo.restorePage(pageIdDto.pageId, workspace.id);
+    if (
+      page.kind !== 'document' &&
+      !(await this.settings.isCollectionsEnabled(workspace.id))
+    ) {
+      throw new NotFoundException(
+        'Collections is not enabled in this workspace',
+      );
+    }
+
+    await this.pageService.restorePage(page, user.id, workspace.id);
 
     this.auditService.log({
       event: AuditEvent.PAGE_RESTORED,

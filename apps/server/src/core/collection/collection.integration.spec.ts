@@ -724,6 +724,20 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         value: 17,
       },
     ]);
+    const deniedEvents = await service.events(
+      { collectionId: collection.id, limit: 100 },
+      deniedUser,
+    );
+    expect(
+      deniedEvents.some((event) => event.recordPageId === third.page.id),
+    ).toBe(false);
+    const ownerEvents = await service.events(
+      { collectionId: collection.id, limit: 100 },
+      owner,
+    );
+    expect(
+      ownerEvents.some((event) => event.recordPageId === third.page.id),
+    ).toBe(true);
 
     await service.archiveRecord(
       { collectionId: collection.id, recordPageId: first.page.id },

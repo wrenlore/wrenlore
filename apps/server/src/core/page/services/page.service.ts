@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -238,16 +239,51 @@ export class PageService {
     page: Page,
     updatePageDto: UpdatePageDto,
     user: User,
-  ): Promise<Page> {
+  ): Promise<Page & { titleRevision?: number }> {
     let collectionInvalidation:
       | { collectionId: string; titleRevision: number }
       | undefined;
     await executeTx(this.db, async (trx) => {
+      const lockedRecord =
+        page.kind === 'collection_record' && updatePageDto.title !== undefined
+          ? await trx
+              .selectFrom('collectionRecords')
+              .select(['collectionId', 'titleRevision'])
+              .where('pageId', '=', page.id)
+              .forUpdate()
+              .executeTakeFirst()
+          : undefined;
       const current = await this.pageRepo.findById(page.id, {
         withLock: true,
         trx,
       });
       if (!current) throw new NotFoundException('Page not found');
+      const recordTitleChanged =
+        current.kind === 'collection_record' &&
+        updatePageDto.title !== undefined &&
+        updatePageDto.title !== current.title;
+      if (recordTitleChanged) {
+        if (!lockedRecord) {
+          throw new NotFoundException('Collection record not found');
+        }
+        if (
+          updatePageDto.expectedTitleRevision === undefined ||
+          Number(lockedRecord.titleRevision) !==
+            updatePageDto.expectedTitleRevision
+        ) {
+          throw new ConflictException({
+            code: 'COLLECTION_TITLE_CONFLICT',
+            current: {
+              value: current.title ?? '',
+              revision: Number(lockedRecord.titleRevision),
+            },
+            attempted: {
+              value: updatePageDto.title,
+              revision: updatePageDto.expectedTitleRevision,
+            },
+          });
+        }
+      }
       const contributorIds = [
         ...new Set([...(current.contributorIds ?? []), user.id]),
       ];
@@ -262,11 +298,7 @@ export class PageService {
         page.id,
         trx,
       );
-      if (
-        current.kind === 'collection_record' &&
-        updatePageDto.title !== undefined &&
-        updatePageDto.title !== current.title
-      ) {
+      if (recordTitleChanged && lockedRecord) {
         const record = await trx
           .updateTable('collectionRecords')
           .set({
@@ -274,28 +306,30 @@ export class PageService {
             updatedAt: new Date(),
           })
           .where('pageId', '=', current.id)
+          .where('titleRevision', '=', lockedRecord.titleRevision)
           .returning(['collectionId', 'titleRevision'])
           .executeTakeFirst();
-        if (record) {
-          await trx
-            .insertInto('collectionEvents')
-            .values({
-              collectionId: record.collectionId,
-              recordPageId: current.id,
-              actorId: user.id,
-              actorType: 'user',
-              operation: 'title.updated',
-              baseRevision: Number(record.titleRevision) - 1,
-              committedRevision: record.titleRevision,
-              beforeValue: { value: current.title ?? '' },
-              afterValue: { value: updatePageDto.title },
-            })
-            .execute();
-          collectionInvalidation = {
-            collectionId: record.collectionId,
-            titleRevision: Number(record.titleRevision),
-          };
+        if (!record) {
+          throw new ConflictException({ code: 'COLLECTION_TITLE_CONFLICT' });
         }
+        await trx
+          .insertInto('collectionEvents')
+          .values({
+            collectionId: record.collectionId,
+            recordPageId: current.id,
+            actorId: user.id,
+            actorType: 'user',
+            operation: 'title.updated',
+            baseRevision: Number(lockedRecord.titleRevision),
+            committedRevision: record.titleRevision,
+            beforeValue: { value: current.title ?? '' },
+            afterValue: { value: updatePageDto.title },
+          })
+          .execute();
+        collectionInvalidation = {
+          collectionId: record.collectionId,
+          titleRevision: Number(record.titleRevision),
+        };
       }
       if (
         (updatePageDto.title !== undefined &&
@@ -346,13 +380,19 @@ export class PageService {
       );
     }
 
-    return await this.pageRepo.findById(page.id, {
+    const updatedPage = await this.pageRepo.findById(page.id, {
       includeSpace: true,
       includeContent: true,
       includeCreator: true,
       includeLastUpdatedBy: true,
       includeContributors: true,
     });
+    return collectionInvalidation
+      ? {
+          ...updatedPage,
+          titleRevision: collectionInvalidation.titleRevision,
+        }
+      : updatedPage;
   }
 
   async updatePageContent(
@@ -1079,6 +1119,123 @@ export class PageService {
     }
 
     return result;
+  }
+
+  async restorePage(
+    page: Page,
+    userId: string,
+    workspaceId: string,
+  ): Promise<void> {
+    if (page.kind === 'document') {
+      await this.pageRepo.restorePage(page.id, workspaceId);
+      return;
+    }
+
+    const restored = await executeTx(this.db, async (trx) => {
+      if (page.kind === 'collection') {
+        const collection = await trx
+          .selectFrom('collections')
+          .select(['id', 'schemaRevision', 'archivedAt'])
+          .where('pageId', '=', page.id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!collection || !collection.archivedAt) {
+          throw new BadRequestException(
+            'Collection restore state is inconsistent',
+          );
+        }
+        await trx
+          .updateTable('collections')
+          .set({ archivedAt: null, updatedAt: new Date() })
+          .where('id', '=', collection.id)
+          .execute();
+        await trx
+          .updateTable('pages')
+          .set({ deletedAt: null, deletedById: null, updatedAt: new Date() })
+          .where('id', '=', page.id)
+          .execute();
+        await trx
+          .insertInto('collectionEvents')
+          .values({
+            collectionId: collection.id,
+            actorId: userId,
+            actorType: 'user',
+            operation: 'collection.restored',
+            baseRevision: collection.schemaRevision,
+            committedRevision: collection.schemaRevision,
+            beforeValue: { archivedAt: collection.archivedAt.toISOString() },
+            afterValue: { archivedAt: null },
+          })
+          .execute();
+        return {
+          collectionId: collection.id,
+          targetPageId: page.id,
+          recordPageId: undefined,
+          reason: 'collection.restored',
+        };
+      }
+
+      const record = await trx
+        .selectFrom('collectionRecords')
+        .select(['collectionId', 'pageId'])
+        .where('pageId', '=', page.id)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!record || !page.deletedAt) {
+        throw new BadRequestException('Record restore state is inconsistent');
+      }
+      const collectionPage = await trx
+        .selectFrom('collections')
+        .select('pageId')
+        .where('id', '=', record.collectionId)
+        .where('archivedAt', 'is', null)
+        .executeTakeFirst();
+      if (!collectionPage) {
+        throw new BadRequestException(
+          'Restore the parent Collection before its records',
+        );
+      }
+      await trx
+        .updateTable('pages')
+        .set({ deletedAt: null, deletedById: null, updatedAt: new Date() })
+        .where('id', '=', page.id)
+        .execute();
+      await trx
+        .insertInto('collectionEvents')
+        .values({
+          collectionId: record.collectionId,
+          recordPageId: page.id,
+          actorId: userId,
+          actorType: 'user',
+          operation: 'record.restored',
+          beforeValue: { archivedAt: page.deletedAt.toISOString() },
+          afterValue: { archivedAt: null },
+        })
+        .execute();
+      return {
+        collectionId: record.collectionId,
+        targetPageId: collectionPage.pageId,
+        recordPageId: page.id,
+        reason: 'record.restored',
+      };
+    });
+
+    this.eventEmitter.emit(EventName.PAGE_RESTORED, {
+      pageIds: [page.id],
+      workspaceId,
+    });
+    if (this.wsService) {
+      await this.wsService.emitPageScopedEvent(
+        page.spaceId,
+        restored.targetPageId,
+        {
+          operation: 'collectionInvalidated',
+          collectionId: restored.collectionId,
+          recordPageId: restored.recordPageId,
+          reason: restored.reason,
+        },
+      );
+    }
   }
 
   async getDeletedSpacePages(

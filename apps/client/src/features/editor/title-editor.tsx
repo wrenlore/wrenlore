@@ -1,5 +1,5 @@
 import "@/features/editor/styles/index.css";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { Document } from "@tiptap/extension-document";
 import { Heading } from "@tiptap/extension-heading";
@@ -27,6 +27,7 @@ import localEmitter from "@/lib/local-emitter.ts";
 import { currentUserAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { searchSpotlight } from "@/features/search/constants.ts";
+import { useQueryClient } from "@tanstack/react-query";
 
 export interface TitleEditorProps {
   pageId: string;
@@ -34,6 +35,7 @@ export interface TitleEditorProps {
   title: string;
   spaceSlug: string;
   editable: boolean;
+  expectedTitleRevision?: number;
 }
 
 export function TitleEditor({
@@ -42,11 +44,14 @@ export function TitleEditor({
   title,
   spaceSlug,
   editable,
+  expectedTitleRevision,
 }: TitleEditorProps) {
   const { t } = useTranslation();
   const { mutateAsync: updateTitlePageMutationAsync } =
     useUpdateTitlePageMutation();
   const pageEditor = useAtomValue(pageEditorAtom);
+  const queryClient = useQueryClient();
+  const titleRevision = useRef(expectedTitleRevision);
   const [, setTitleEditor] = useAtom(titleEditorAtom);
   const emit = useQueryEmit();
   const navigate = useNavigate();
@@ -54,6 +59,10 @@ export function TitleEditor({
   const [currentUser] = useAtom(currentUserAtom);
   const userPageEditMode =
     currentUser?.user?.settings?.preferences?.pageEditMode ?? PageEditMode.Edit;
+
+  useEffect(() => {
+    titleRevision.current = expectedTitleRevision;
+  }, [expectedTitleRevision]);
 
   const titleEditor = useEditor({
     extensions: [
@@ -124,27 +133,40 @@ export function TitleEditor({
     updateTitlePageMutationAsync({
       pageId: pageId,
       title: titleEditor.getText(),
-    }).then((page) => {
-      const event: UpdateEvent = {
-        operation: "updateOne",
-        spaceId: page.spaceId,
-        entity: ["pages"],
-        id: page.id,
-        payload: {
-          title: page.title,
-          slugId: page.slugId,
-          parentPageId: page.parentPageId,
-          icon: page.icon,
-        },
-      };
+      ...(titleRevision.current !== undefined
+        ? { expectedTitleRevision: titleRevision.current }
+        : {}),
+    })
+      .then((page) => {
+        if (page.titleRevision !== undefined) {
+          titleRevision.current = page.titleRevision;
+        }
+        const event: UpdateEvent = {
+          operation: "updateOne",
+          spaceId: page.spaceId,
+          entity: ["pages"],
+          id: page.id,
+          payload: {
+            title: page.title,
+            slugId: page.slugId,
+            parentPageId: page.parentPageId,
+            icon: page.icon,
+          },
+        };
 
-      if (page.title !== titleEditor.getText()) return;
+        if (page.title !== titleEditor.getText()) return;
 
-      updatePageData(page);
+        updatePageData(page);
 
-      localEmitter.emit("message", event);
-      emit(event);
-    });
+        localEmitter.emit("message", event);
+        emit(event);
+      })
+      .catch(() => {
+        void queryClient.invalidateQueries({ queryKey: ["pages", pageId] });
+        void queryClient.invalidateQueries({
+          queryKey: ["collection-record", pageId],
+        });
+      });
   }, [pageId, title, titleEditor]);
 
   const debounceUpdate = useDebouncedCallback(saveTitle, 500);

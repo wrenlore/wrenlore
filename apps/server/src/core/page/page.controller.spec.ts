@@ -41,6 +41,9 @@ describe('PageController page permissions', () => {
         cannot: jest.fn().mockReturnValue(true),
       }),
     };
+    const settings = {
+      isCollectionsEnabled: jest.fn().mockResolvedValue(true),
+    };
     const auditService = {
       log: jest.fn(),
     };
@@ -51,6 +54,7 @@ describe('PageController page permissions', () => {
       {} as any,
       spaceAbility as any,
       pageAccessService as any,
+      settings as any,
       auditService as any,
     );
 
@@ -73,7 +77,9 @@ describe('PageController page permissions', () => {
 
   it('does not reveal permission info to users who cannot read the page', async () => {
     const { controller, pageService, pageAccessService } = createController();
-    pageAccessService.validateCanView.mockRejectedValue(new ForbiddenException());
+    pageAccessService.validateCanView.mockRejectedValue(
+      new ForbiddenException(),
+    );
 
     await expect(
       controller.getPagePermissions({ pageId: page.id }, user),
@@ -86,7 +92,9 @@ describe('PageController page permissions', () => {
     const { controller, pageService, pageAccessService } = createController();
     const dto = {
       pageId: page.id,
-      members: [{ id: 'reader-id', type: 'user' as const, role: 'reader' as const }],
+      members: [
+        { id: 'reader-id', type: 'user' as const, role: 'reader' as const },
+      ],
     };
 
     await controller.setPagePermissions(dto, user);
@@ -101,7 +109,9 @@ describe('PageController page permissions', () => {
 
   it('does not clear restrictions when the user cannot edit the page', async () => {
     const { controller, pageService, pageAccessService } = createController();
-    pageAccessService.validateCanEdit.mockRejectedValue(new ForbiddenException());
+    pageAccessService.validateCanEdit.mockRejectedValue(
+      new ForbiddenException(),
+    );
 
     await expect(
       controller.clearPagePermissions({ pageId: page.id }, user),
