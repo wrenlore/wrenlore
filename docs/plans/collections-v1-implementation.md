@@ -20,7 +20,7 @@ The built v1 follows the frozen contract:
 - Columns resize and reorder directly. Header clicks cycle ascending, descending and unsorted; right-click opens the summary menu. A new property is added to the active view atomically with the schema change.
 - Summaries follow the validated field-type contract: Empty, Filled and Unique for every field; Sum, Average, Minimum, Maximum, Median, Range and Standard deviation for Number; Earliest, Latest and Range for Date. They are calculated after authorization and filtering over the full result, never merely the visible page.
 - Structured writes append immutable Collection events, audit activity and page-scoped invalidation. Agent writes share the same transactions and revision rules, preserve request-key idempotency and carry agent attribution.
-- CSV interchange is deliberately lossy and always reports the loss. Canonical archives retain physical IDs, schema, views, values, explicit clears and revisions; preview validates typed storage and references before commit.
+- CSV interchange is deliberately lossy and always reports the loss. Canonical archives retain physical IDs, Collection and record page bodies, schema, views, values, explicit clears and revisions; preview validates typed storage and references before commit.
 - Structured record text is folded into the existing permission-aware page search projection. Records remain normal editable pages rather than a second document model.
 
 ## Slice 0: contracts and migration skeleton
@@ -74,7 +74,7 @@ Acceptance: denied records cannot affect names, totals, empty state or paginatio
 - Canonical round-trip archive and schema-revision-gated import commit.
 - Permission-aware search indexing and MCP parity for supported operations.
 
-Acceptance: canonical export/import preserves IDs, schema, views, values, clears and revisions; UI/API/MCP/export use the same semantics; revocation removes search leakage; invalid source values remain in staging rather than live typed storage.
+Acceptance: canonical export/import preserves IDs, Collection and record page bodies, schema, views, values, clears and revisions; UI/API/MCP/export use the same semantics; revocation removes search leakage; invalid source values remain in staging rather than live typed storage.
 
 ## Slice 5: release-candidate validation
 
@@ -97,13 +97,13 @@ Evidence was collected in an isolated worktree against disposable PostgreSQL and
 
 | Gate                     | Observed result                                                                                                                                                                                                                                                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server regression        | 43 suites passed, 2 opt-in suites skipped; 315 tests passed, 14 skipped                                                                                                                                                                                                                                             |
+| Server regression        | 43 suites passed, 2 opt-in suites skipped; 316 tests passed, 14 skipped                                                                                                                                                                                                                                             |
 | Production builds        | Server Nest build passed; client TypeScript + Vite build passed on Node 22.23.4                                                                                                                                                                                                                                     |
 | Migration                | Full clean migration passed; Collections down migration passed; reapply passed; production-shaped document backfill and constraints passed                                                                                                                                                                          |
 | Real PostgreSQL vertical | CRUD, all six scalar types, clear semantics, authorization, full-result summaries, stale cursors, archive/restore, CSV and canonical round trips passed                                                                                                                                                             |
 | Concurrency              | Independent-cell writes both committed; same-cell and same-view races produced one winner and one explicit conflict                                                                                                                                                                                                 |
 | Agent/MCP                | Feature gating, revision/idempotency schemas, atomic rollback, shared-transaction writes and agent-attributed events passed                                                                                                                                                                                         |
-| 10,000-record run        | 10,004 total records; 100-row permission-aware query with a full-result summary measured 234 ms; edit and invalidation passed                                                                                                                                                                                       |
+| 10,000-record run        | 10,004 total records; 100-row permission-aware query with a full-result summary measured 216 ms; edit and invalidation passed                                                                                                                                                                                       |
 | Browser behaviour        | Clean setup, feature gate, property auto-visibility, drag resize/reorder, three-state header sorting, full-result Sum, typed edit, Enter/Escape, revision-safe record-page title edit, permission-filtered history, CSV preview/commit, bounded 10k scroll, 390 px viewport and touch tap/scroll passed in Chromium |
 | Feature-off              | Fresh database exposed no Collections creation surface until the owner enabled the setting; guarded server/MCP paths remained unavailable                                                                                                                                                                           |
 
@@ -153,6 +153,10 @@ The second hands-on acceptance pass found two final interaction defects. The sum
 - Routed generic trash restores for Collection pages and records through atomic structured lifecycle updates and events.
 - Added compare-and-swap protection to record-page header title edits so they cannot overwrite a newer Table title.
 - Serialized record archive and restore state checks so concurrent lifecycle requests produce one commit and one explicit rejection.
+- Included page kind in sidebar projections so Collection nodes retain their Collection-specific actions.
+- Rejected value and title writes against archived records inside the same record-then-page lock order used by archive and restore.
+- Preserved the Collection page body and text projection in canonical archive round trips.
+- Removed the obsolete global feature-setting seed and made migration rollback clear workspace-scoped Collection settings.
 
 ## Release boundary
 

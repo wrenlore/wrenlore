@@ -1322,24 +1322,27 @@ export class CollectionService {
         true,
       );
       if (!record) throw new NotFoundException('Record not found');
+      const currentPage = await this.pages.findById(dto.recordPageId, {
+        trx,
+        withLock: true,
+      });
+      if (
+        !currentPage ||
+        currentPage.deletedAt ||
+        currentPage.kind !== 'collection_record'
+      ) {
+        throw new NotFoundException('Active record page not found');
+      }
       if (Number(record.titleRevision) !== dto.expectedRevision) {
-        const currentPage = await this.pages.findById(dto.recordPageId, {
-          trx,
-        });
         throw new ConflictException({
           code: 'COLLECTION_TITLE_CONFLICT',
           current: {
-            value: currentPage?.title ?? '',
+            value: currentPage.title ?? '',
             revision: Number(record.titleRevision),
           },
           attempted: { value: dto.title, revision: dto.expectedRevision },
         });
       }
-      const currentPage = await this.pages.findById(dto.recordPageId, {
-        trx,
-        withLock: true,
-      });
-      if (!currentPage) throw new NotFoundException('Record page not found');
       await this.pages.updatePage(
         {
           title: dto.title,
@@ -1910,10 +1913,19 @@ export class CollectionService {
   async exportCanonicalArchive(collectionId: string, user: User) {
     const collection = await this.getCollection(collectionId, user);
     const rows = await this.exportableRows(collectionId, user);
-    const [archiveProperties, archiveViews] = await Promise.all([
-      this.collections.listProperties(collectionId, true),
-      this.collections.listViews(collectionId, true),
-    ]);
+    const [archiveProperties, archiveViews, collectionPage] = await Promise.all(
+      [
+        this.collections.listProperties(collectionId, true),
+        this.collections.listViews(collectionId, true),
+        this.pages.findById(collection.page.id, {
+          includeContent: true,
+          includeTextContent: true,
+        }),
+      ],
+    );
+    if (!collectionPage) {
+      throw new NotFoundException('Collection page not found');
+    }
     const archiveOptions = await this.collections.listOptions(
       archiveProperties.map((property) => property.id),
       true,
@@ -1966,6 +1978,8 @@ export class CollectionService {
           slugId: collection.page.slugId,
           title: collection.page.title ?? '',
           position: collection.page.position,
+          content: collectionPage.content ?? null,
+          textContent: collectionPage.textContent ?? null,
         },
         properties: archiveProperties.map((property) => ({
           ...property,
@@ -2602,6 +2616,8 @@ export class CollectionService {
             id: source.page.id,
             slugId: source.page.slugId,
             title: source.page.title,
+            content: source.page.content ?? null,
+            textContent: source.page.textContent ?? null,
             position:
               source.page.position ?? generateJitteredKeyBetween(null, null),
             spaceId: payload.spaceId,
@@ -2877,16 +2893,25 @@ export class CollectionService {
     trx: KyselyTransaction,
     execution: CollectionMutationExecution = {},
   ): Promise<CollectionCellState> {
-    const [record, property] = await Promise.all([
-      this.collections.findRecord(
-        dto.collectionId,
-        dto.recordPageId,
-        trx,
-        true,
-      ),
-      this.collections.findProperty(dto.propertyId, trx, true),
-    ]);
+    const record = await this.collections.findRecord(
+      dto.collectionId,
+      dto.recordPageId,
+      trx,
+      true,
+    );
     if (!record) throw new NotFoundException('Record not found');
+    const page = await this.pages.findById(dto.recordPageId, {
+      trx,
+      withLock: true,
+    });
+    if (!page || page.deletedAt || page.kind !== 'collection_record') {
+      throw new NotFoundException('Active record page not found');
+    }
+    const property = await this.collections.findProperty(
+      dto.propertyId,
+      trx,
+      true,
+    );
     if (
       !property ||
       property.archivedAt ||

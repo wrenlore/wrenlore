@@ -518,6 +518,7 @@ export class PageService {
         'spaceId',
         'creatorId',
         'deletedAt',
+        'kind',
       ])
       .select((eb) => this.pageRepo.withHasChildren(eb))
       .where('deletedAt', 'is', null)

@@ -478,18 +478,17 @@ export async function up(db: Kysely<any>): Promise<void> {
     .on('collection_import_stages')
     .columns(['collection_id', 'created_at'])
     .execute();
-
-  await db
-    .insertInto('instance_settings')
-    .values({ key: 'collections.enabled', value: { enabled: false } })
-    .onConflict((oc) => oc.column('key').doNothing())
-    .execute();
 }
 
 export async function down(db: Kysely<any>): Promise<void> {
   await db
     .deleteFrom('instance_settings')
-    .where('key', '=', 'collections.enabled')
+    .where((eb) =>
+      eb.or([
+        eb('key', '=', 'collections.enabled'),
+        eb('key', 'like', 'collections.enabled:%'),
+      ]),
+    )
     .execute();
   await db.schema.dropTable('collection_events').ifExists().execute();
   await db.schema.dropTable('collection_import_stages').ifExists().execute();

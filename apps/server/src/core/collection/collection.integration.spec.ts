@@ -755,6 +755,30 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     expect(
       archiveRace.filter((result) => result.status === 'rejected'),
     ).toHaveLength(1);
+    await expect(
+      service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: first.page.id,
+          propertyId: estimate.id,
+          expectedRevision: 5,
+          value: '999',
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      service.setTitle(
+        {
+          collectionId: collection.id,
+          recordPageId: first.page.id,
+          expectedRevision: 1,
+          title: 'Archived records cannot change',
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+
     const afterRecordArchive = await service.query(
       { collectionId: collection.id, viewId: view.id, limit: 100 },
       owner,
@@ -855,6 +879,24 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
     expect(csvCommit).toMatchObject({ committed: true, records: 1 });
 
+    const collectionDescription = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Canonical Collection description' }],
+        },
+      ],
+    };
+    await db
+      .updateTable('pages')
+      .set({
+        content: collectionDescription,
+        textContent: 'Canonical Collection description',
+      })
+      .where('id', '=', collection.page.id)
+      .execute();
+
     const canonical = await service.exportCanonicalArchive(
       collection.id,
       owner,
@@ -868,6 +910,10 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       },
     });
     expect(canonical.collection.records).toHaveLength(4);
+    expect(canonical.collection.page).toMatchObject({
+      content: collectionDescription,
+      textContent: 'Canonical Collection description',
+    });
     const invalidCanonical = structuredClone(canonical) as any;
     const invalidNumberValue = invalidCanonical.collection.records
       .flatMap((record: any) => record.values)
@@ -952,6 +998,15 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       owner,
     );
     expect(roundTripped.total).toBe(4);
+    const roundTrippedCollectionPage = await db
+      .selectFrom('pages')
+      .select(['content', 'textContent'])
+      .where('id', '=', collection.page.id)
+      .executeTakeFirstOrThrow();
+    expect(roundTrippedCollectionPage).toEqual({
+      content: collectionDescription,
+      textContent: 'Canonical Collection description',
+    });
     expect(roundTripped.rows.map((row) => row.pageId).sort()).toEqual(
       archivedPageIds.sort(),
     );

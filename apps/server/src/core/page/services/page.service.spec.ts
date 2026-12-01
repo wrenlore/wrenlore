@@ -89,7 +89,7 @@ describe('PageService page permissions', () => {
       {} as any,
     );
 
-    return { service, pagePermissionRepo, trx };
+    return { service, pagePermissionRepo, trx, queryBuilder };
   };
 
   it('creates a restricted page access list and keeps the acting user as writer', async () => {
@@ -179,6 +179,20 @@ describe('PageService page permissions', () => {
       { id: 'reader-page-id', hasChildren: false, canEdit: false },
       { id: 'writer-page-id', hasChildren: false, canEdit: true },
     ]);
+  });
+
+  it('includes page kind in sidebar projections so Collection nodes retain their product actions', async () => {
+    const { service, queryBuilder } = createService();
+    (executeWithCursorPagination as jest.Mock).mockResolvedValueOnce({
+      items: [],
+      meta: {},
+    });
+
+    await service.getSidebarPages('space-id', { limit: 20 } as any);
+
+    expect(queryBuilder.select).toHaveBeenCalledWith(
+      expect.arrayContaining(['kind']),
+    );
   });
 
   it('uses the same title revision and invalidation path for a record page header edit', async () => {
