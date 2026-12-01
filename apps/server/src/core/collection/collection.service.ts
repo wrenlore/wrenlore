@@ -1864,6 +1864,7 @@ export class CollectionService {
           ]),
           eb.and([
             eb('e.recordPageId', 'is not', null),
+            eb('p.id', 'is not', null),
             this.authorizedPagePredicate(user.id),
           ]),
         ]),
@@ -1909,6 +1910,7 @@ export class CollectionService {
       recordCount: rows.length,
       lossReport: [
         'CSV cannot distinguish absent values from explicit clears.',
+        'Values that could execute as spreadsheet formulas are prefixed with an apostrophe.',
         'Cell revisions, record IDs, view definitions, option status groups and page bodies are not represented.',
         'Use the canonical Collection archive for a lossless round trip.',
       ],
@@ -2509,8 +2511,12 @@ export class CollectionService {
       }
     }
 
+    let activeViewCount = 0;
     for (const view of collection.views ?? []) {
       add(view?.id, 'View');
+      if (view?.archivedAt === null || view?.archivedAt === undefined) {
+        activeViewCount += 1;
+      }
       if (typeof view?.name !== 'string' || view.name.length > 255) {
         error('Every view needs a name of at most 255 characters.');
       }
@@ -2525,6 +2531,9 @@ export class CollectionService {
       } catch {
         error(`View ${view?.id ?? '(unknown)'} has an invalid definition.`);
       }
+    }
+    if (activeViewCount === 0) {
+      error('Canonical Collection archive needs at least one active view.');
     }
 
     const typedColumns = [
@@ -2914,6 +2923,7 @@ export class CollectionService {
               sortAst: definition.sorts,
               groupPropertyId: definition.group?.propertyId ?? null,
               revision: view.revision,
+              archivedAt: view.archivedAt ?? null,
               createdById: user.id,
               updatedById: user.id,
             })
@@ -3687,9 +3697,21 @@ export class CollectionService {
         case 'filled':
           value = filled.length;
           break;
-        case 'unique':
-          value = new Set(filled.map((state) => state.value)).size;
+        case 'unique': {
+          const uniqueValues =
+            summary.field.kind === 'property' &&
+            propertyMap.get(summary.field.propertyId) === 'number'
+              ? filled.map((state) => {
+                  try {
+                    return new ExactDecimal(String(state.value)).toString();
+                  } catch {
+                    return String(state.value);
+                  }
+                })
+              : filled.map((state) => state.value);
+          value = new Set(uniqueValues).size;
           break;
+        }
         case 'earliest':
         case 'latest': {
           const dates = filled
@@ -3988,7 +4010,8 @@ function stringifyCsv(rows: string[][]): string {
     .map((row) =>
       row
         .map((value) => {
-          const text = String(value ?? '');
+          const raw = String(value ?? '');
+          const text = /^\s*[=+\-@]/.test(raw) ? "'" + raw : raw;
           return /[",\r\n]/.test(text)
             ? `"${text.replaceAll('"', '""')}"`
             : text;

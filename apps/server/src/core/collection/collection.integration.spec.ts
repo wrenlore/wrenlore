@@ -909,6 +909,76 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       owner,
     );
     expect(exactSummary.summaries[0].value).toBe('9007199254741095');
+
+    const uniqueOne = await service.createRecord(
+      {
+        collectionId: collection.id,
+        title: 'Numeric unique one',
+        initialValues: { [estimate.id]: '1' },
+      },
+      owner,
+    );
+    const uniqueEquivalent = await service.createRecord(
+      {
+        collectionId: collection.id,
+        title: 'Numeric unique equivalent',
+        initialValues: { [estimate.id]: '1.0' },
+      },
+      owner,
+    );
+    const currentUniqueView = (
+      await service.getCollection(collection.id, owner)
+    ).views.find((candidate) => candidate.id === view.id)!;
+    const uniqueView = await service.updateView(
+      {
+        viewId: currentUniqueView.id,
+        expectedRevision: currentUniqueView.revision,
+        name: currentUniqueView.name,
+        definition: {
+          ...currentUniqueView.definition,
+          summaries: [
+            {
+              field: { kind: 'property', propertyId: estimate.id },
+              function: 'unique',
+            },
+          ],
+        },
+      },
+      owner,
+    );
+    const uniqueSummary = await service.query(
+      { collectionId: collection.id, viewId: view.id, limit: 100 },
+      owner,
+    );
+    expect(uniqueSummary.summaries).toEqual([
+      {
+        field: { kind: 'property', propertyId: estimate.id },
+        function: 'unique',
+        value: 4,
+      },
+    ]);
+    await service.updateView(
+      {
+        viewId: uniqueView.id,
+        expectedRevision: uniqueView.revision,
+        name: uniqueView.name,
+        definition: {
+          ...uniqueView.definition,
+          summaries: [
+            {
+              field: { kind: 'property', propertyId: estimate.id },
+              function: 'sum',
+            },
+          ],
+        },
+      },
+      owner,
+    );
+    await db
+      .deleteFrom('pages')
+      .where('id', 'in', [uniqueOne.page.id, uniqueEquivalent.page.id])
+      .execute();
+
     const resetExactValue = await service.setValue(
       {
         collectionId: collection.id,
@@ -1152,6 +1222,25 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     );
     expect(csvCommit).toMatchObject({ committed: true, records: 1 });
 
+    const formulaRecord = await service.createRecord(
+      {
+        collectionId: collection.id,
+        title: '=2+2',
+        initialValues: { [summary.id]: '+3+3' },
+      },
+      owner,
+    );
+    const formulaSafeCsv = await service.exportCsv(collection.id, owner);
+    expect(formulaSafeCsv.csv).toContain("'=2+2");
+    expect(formulaSafeCsv.csv).toContain("'+3+3");
+    expect(formulaSafeCsv.lossReport).toEqual(
+      expect.arrayContaining([expect.stringContaining('spreadsheet formulas')]),
+    );
+    await db
+      .deleteFrom('pages')
+      .where('id', '=', formulaRecord.page.id)
+      .execute();
+
     const collectionDescription = {
       type: 'doc',
       content: [
@@ -1194,6 +1283,27 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       content: collectionDescription,
       textContent: 'Canonical Collection description',
     });
+    const noActiveViewCanonical = structuredClone(canonical) as any;
+    for (const archivedView of noActiveViewCanonical.collection.views) {
+      archivedView.archivedAt = '2026-12-01T10:00:00.000Z';
+    }
+    const noActiveViewPreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: noActiveViewCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(noActiveViewPreview.valid).toBe(false);
+    expect(noActiveViewPreview.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining('at least one active view'),
+        }),
+      ]),
+    );
+
     const invalidCanonical = structuredClone(canonical) as any;
     const invalidNumberValue = invalidCanonical.collection.records
       .flatMap((record: any) => record.values)
