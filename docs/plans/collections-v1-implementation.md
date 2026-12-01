@@ -20,7 +20,9 @@ The built v1 follows the frozen contract:
 - Typed values use one row per record/property with explicit absent, set and cleared states plus cell-local compare-and-swap revisions.
 - The virtual Title field writes the shared page title and a separate title revision in one transaction.
 - Query authorization is applied before filtering, sorting, grouping, totals and cursors. Cursors bind the Collection, schema revision, view revision, sort contract and complete last-row tuple.
-- Table is a semantic, windowed grid. Saved views own visible columns, 80–800 px widths, flat-AND filters, up to three sorts and one Select/Status group.
+- Table is a semantic, windowed grid. Saved views own visible columns, their order, 80–800 px widths, flat-AND filters, up to three sorts, one Select/Status group and one optional summary per field.
+- Columns resize and reorder directly. Header clicks cycle ascending, descending and unsorted; right-click opens the summary menu. A new property is added to the active view atomically with the schema change.
+- Summaries follow the applicable Obsidian contract: Empty, Filled and Unique for every field; Sum, Average, Minimum, Maximum, Median, Range and Standard deviation for Number; Earliest, Latest and Range for Date. They are calculated after authorization and filtering over the full result, never merely the visible page.
 - Structured writes append immutable Collection events, audit activity and page-scoped invalidation. Agent writes share the same transactions and revision rules, preserve request-key idempotency and carry agent attribution.
 - CSV interchange is deliberately lossy and always reports the loss. Canonical archives retain physical IDs, schema, views, values, explicit clears and revisions; preview validates typed storage and references before commit.
 - Structured record text is folded into the existing permission-aware page search projection. Records remain normal editable pages rather than a second document model.
@@ -60,8 +62,9 @@ Acceptance: keyboard-only and touch operation; accessible grid semantics; no unr
 
 ## Slice 3: saved queries and realtime
 
-- Versioned saved views, visible columns and widths.
-- Flat-AND filters, at most three sorts and one Select/Status group.
+- Versioned saved views, visible columns, direct column reorder and drag resizing.
+- Three-state header sorting, flat-AND filters, at most three sorts and one Select/Status group.
+- Per-view, permission-safe full-result column summaries.
 - Complete revision-bound cursor tuples.
 - View compare-and-swap and deterministic format migrations.
 - Permission-aware invalidation and immediate revocation replacement.
@@ -94,19 +97,19 @@ Fix every discovered blocker on the feature branch, rerun the affected layer plu
 
 ## Release-candidate evidence
 
-Evidence was collected on Kobe against the isolated worktree and disposable PostgreSQL/Redis containers. The verified implementation checkpoint is `a2d6010`; the final documentation commit is expected to be newer while containing no product-code change.
+Evidence was collected on Kobe against the isolated worktree and disposable PostgreSQL/Redis containers. The verified implementation checkpoint is `5edb7d4`; the final documentation commit is expected to be newer while containing no product-code change.
 
-| Gate | Observed result |
-| --- | --- |
-| Server regression | 42 suites passed, 2 opt-in suites skipped; 310 tests passed, 14 skipped |
-| Production builds | Server Nest build passed; client TypeScript + Vite build passed on Node 22.23.4 |
-| Migration | Full clean migration passed; Collections down migration passed; reapply passed; production-shaped document backfill and constraints passed |
-| Real PostgreSQL vertical | CRUD, all six scalar types, clear semantics, authorization, stale cursors, archive/restore, CSV and canonical round trips passed |
-| Concurrency | Independent-cell writes both committed; same-cell and same-view races produced one winner and one explicit conflict |
-| Agent/MCP | Feature gating, revision/idempotency schemas, atomic rollback, shared-transaction writes and agent-attributed events passed |
-| 10,000-record run | 10,004 total records; 100-row permission-aware query measured 224 ms; edit and invalidation passed |
-| Browser behaviour | Clean setup, feature gate, create, saved width, typed edit, Enter/Escape, record page, history, CSV preview/commit, bounded 10k scroll and 390 px viewport passed in Chromium |
-| Feature-off | Fresh database exposed no Collections creation surface until the owner enabled the setting; guarded server/MCP paths remained unavailable |
+| Gate                     | Observed result                                                                                                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server regression        | 42 suites passed, 2 opt-in suites skipped; 311 tests passed, 14 skipped                                                                                                                                                                                                |
+| Production builds        | Server Nest build passed; client TypeScript + Vite build passed on Node 22.23.4                                                                                                                                                                                        |
+| Migration                | Full clean migration passed; Collections down migration passed; reapply passed; production-shaped document backfill and constraints passed                                                                                                                             |
+| Real PostgreSQL vertical | CRUD, all six scalar types, clear semantics, authorization, full-result summaries, stale cursors, archive/restore, CSV and canonical round trips passed                                                                                                                |
+| Concurrency              | Independent-cell writes both committed; same-cell and same-view races produced one winner and one explicit conflict                                                                                                                                                    |
+| Agent/MCP                | Feature gating, revision/idempotency schemas, atomic rollback, shared-transaction writes and agent-attributed events passed                                                                                                                                            |
+| 10,000-record run        | 10,004 total records; 100-row permission-aware query with a full-result summary measured 244 ms; edit and invalidation passed                                                                                                                                          |
+| Browser behaviour        | Clean setup, feature gate, property auto-visibility, drag resize/reorder, three-state header sorting, full-result Sum, typed edit, Enter/Escape, record page, history, CSV preview/commit, bounded 10k scroll, 390 px viewport and touch tap/scroll passed in Chromium |
+| Feature-off              | Fresh database exposed no Collections creation surface until the owner enabled the setting; guarded server/MCP paths remained unavailable                                                                                                                              |
 
 Retained commands:
 
@@ -122,8 +125,18 @@ node scripts/collections-ui.cjs
 
 The browser script wrote reviewed desktop and narrow-viewport screenshots. It also checked for browser exceptions and HTTP 5xx responses.
 
+## Acceptance-feedback refinement
+
+Leo's first hands-on pass confirmed the object model but exposed unnecessary view-dialog work. The follow-up therefore removed numeric width and sort editors from that dialog, made widths and ordering direct mouse operations, moved sort cycling to the header, made property creation immediately visible in the active view, and added Obsidian-style summaries. Filters, visible-column selection and grouping remain in View because they are genuine view configuration. Rows remain records rather than spreadsheet rows: there is deliberately no Excel-style drag fill, manual row-height drag or row reordering.
+
+The browser acceptance script now exercises the complete interaction contract, including persistence across authoritative view refreshes. The 10,002-record desktop and narrow screenshots were reviewed; the summary bar remains aligned with horizontal scrolling and the table retains a bounded DOM window.
+
 ## Defects found and closed during validation
 
+- Replaced pixel-number width inputs with direct 80–800 px drag resizing.
+- Replaced the View sort editor with three-state header sorting and added draggable column reordering.
+- Made property creation update the active view atomically, removing the follow-up visibility step.
+- Added per-view, permission-first summaries over the complete filtered result rather than the current page.
 - Corrected the structured-search trigger to write the repository's real `pages.tsv` column.
 - Corrected an authorization alias mismatch in full-Collection export.
 - Prevented Escape from accidentally committing the stale pre-cancel Title or scalar value.
