@@ -1,6 +1,6 @@
 import { ActionIcon, Select, TextInput, Tooltip } from "@mantine/core";
 import { IconExternalLink, IconX } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { buildPageUrl } from "@/features/page/page.utils";
 import type {
@@ -27,11 +27,16 @@ interface TitleCellProps {
 
 export function TitleCell({ collection, row, spaceSlug }: TitleCellProps) {
   const [value, setValue] = useState(row.title);
+  const skipNextCommit = useRef(false);
   const titleMutation = useSetCollectionTitle(collection.id);
 
   useEffect(() => setValue(row.title), [row.title]);
 
   const commit = () => {
+    if (skipNextCommit.current) {
+      skipNextCommit.current = false;
+      return;
+    }
     if (value === row.title) return;
     titleMutation.mutate({
       collectionId: collection.id,
@@ -53,6 +58,7 @@ export function TitleCell({ collection, row, spaceSlug }: TitleCellProps) {
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
           if (event.key === "Escape") {
+            skipNextCommit.current = true;
             setValue(row.title);
             event.currentTarget.blur();
           }
@@ -84,6 +90,7 @@ export function ValueCell({ collection, property, row }: ValueCellProps) {
   const cell = row.values[property.id];
   const initial = currentValue(cell);
   const [value, setValue] = useState(initial);
+  const skipNextCommit = useRef(false);
   const mutation = useSetCollectionValue(collection.id);
   const expectedRevision = cell?.revision ?? 0;
 
@@ -169,10 +176,17 @@ export function ValueCell({ collection, property, row }: ValueCellProps) {
       placeholder={cell?.state === "cleared" ? "Cleared" : "Empty"}
       rightSection={clearButton}
       onChange={(event) => setValue(event.currentTarget.value)}
-      onBlur={() => save(value, property.type !== "text" && value === "")}
+      onBlur={() => {
+        if (skipNextCommit.current) {
+          skipNextCommit.current = false;
+          return;
+        }
+        save(value, property.type !== "text" && value === "");
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
         if (event.key === "Escape") {
+          skipNextCommit.current = true;
           setValue(initial);
           event.currentTarget.blur();
         }

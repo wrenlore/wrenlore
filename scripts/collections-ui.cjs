@@ -1,0 +1,283 @@
+/*
+ * Release-candidate browser validation for Collections against a real WrenLore
+ * server. The target must be an isolated, disposable database.
+ */
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { createRequire } = require("node:module");
+const { chromium } = require("playwright");
+
+const repo = path.resolve(__dirname, "..");
+const serverRequire = createRequire(
+  path.join(repo, "apps/server/package.json"),
+);
+const postgresModule = serverRequire("postgres");
+const postgres = postgresModule.default ?? postgresModule;
+
+const baseUrl = process.env.COLLECTIONS_RC_URL || "http://127.0.0.1:3051";
+const databaseUrl = process.env.COLLECTIONS_RC_DATABASE_URL;
+const outputDir =
+  process.env.COLLECTIONS_RC_OUTPUT || "/tmp/wrenlore-collections-rc";
+
+function data(body) {
+  return body && typeof body === "object" && "data" in body ? body.data : body;
+}
+
+async function responseData(response) {
+  const body = await response.json();
+  return data(body);
+}
+
+async function waitForText(page, text) {
+  await page.getByText(text, { exact: false }).first().waitFor();
+}
+
+async function main() {
+  assert.ok(
+    databaseUrl,
+    "COLLECTIONS_RC_DATABASE_URL is required and must target disposable data",
+  );
+
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const serverErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("response", (response) => {
+    if (response.status() >= 500) {
+      serverErrors.push(`${response.status()} ${response.url()}`);
+    }
+  });
+
+  let sql;
+  try {
+    await page.goto(`${baseUrl}/setup/register`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.getByRole("heading", { name: "Create workspace" }).waitFor();
+    await page.getByLabel("Workspace Name").fill("Collections RC");
+    await page.getByLabel("Your Name").fill("Collections Tester");
+    await page.getByLabel("Your Email").fill("collections-rc@example.test");
+    await page.getByLabel("Password").fill("Collections-RC-2026!");
+    await page.getByRole("button", { name: "Create workspace" }).click();
+    await page.waitForURL(/\/(home|spaces|s\/)/, { timeout: 20_000 });
+
+    await page.goto(`${baseUrl}/settings/workspace`);
+    const featureSwitch = page.getByLabel("Enable Collections");
+    await featureSwitch.waitFor();
+    assert.equal(await featureSwitch.isChecked(), false);
+    await featureSwitch.evaluate((element) => element.click());
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="Enable Collections"]')?.checked,
+    );
+    await waitForText(page, "Collections enabled");
+
+    const spacesResponse = await context.request.post(`${baseUrl}/api/spaces`, {
+      data: { page: 1, limit: 20 },
+    });
+    assert.equal(spacesResponse.ok(), true);
+    const spaces = data(await spacesResponse.json());
+    const space = spaces.items[0];
+    assert.ok(space?.id && space?.slug, "initial workspace has a usable space");
+
+    await page.goto(`${baseUrl}/s/${space.slug}`);
+    const createCollectionButton = page.getByLabel("Create Collection");
+    await createCollectionButton.waitFor();
+    await createCollectionButton.click();
+    const createDialog = page.getByRole("dialog", { name: "New Collection" });
+    await createDialog.getByLabel("Name").fill("Delivery register");
+    const collectionResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/collections/create") &&
+        response.request().method() === "POST",
+    );
+    await createDialog
+      .getByRole("button", { name: "Create Collection" })
+      .click();
+    const collection = await responseData(await collectionResponsePromise);
+    await page.getByRole("grid").waitFor();
+    assert.equal(
+      await page.getByRole("grid").getAttribute("aria-rowcount"),
+      "1",
+    );
+    await waitForText(page, "0 records");
+
+    await page.getByRole("button", { name: "Property" }).click();
+    const fieldDialog = page.getByRole("dialog", { name: "Add property" });
+    await fieldDialog.getByLabel("Name").fill("Estimate");
+    await fieldDialog.getByLabel("Type").click();
+    await page.getByRole("option", { name: "Number", exact: true }).click();
+    const propertyResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/properties/create"),
+    );
+    await fieldDialog.getByRole("button", { name: "Save" }).click();
+    const estimate = await responseData(await propertyResponsePromise);
+
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const viewDialog = page.getByRole("dialog", { name: "Table view" });
+    await viewDialog.getByLabel("Columns").click();
+    await page.getByRole("option", { name: "Estimate", exact: true }).click();
+    await page.keyboard.press("Escape");
+    const estimateWidth = viewDialog.getByLabel("Estimate");
+    await estimateWidth.fill("240");
+    await viewDialog.getByRole("button", { name: "Save view" }).click();
+    await page.getByRole("columnheader", { name: "Estimate" }).waitFor();
+    assert.match(
+      (await page.getByRole("row").first().getAttribute("style")) || "",
+      /240px/,
+    );
+
+    const recordResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/records/create"),
+    );
+    await page.getByRole("button", { name: "New record" }).click();
+    const record = await responseData(await recordResponsePromise);
+    await waitForText(page, "1 record");
+    const title = page.getByLabel("Record title").first();
+    await title.fill("Discarded title");
+    await title.press("Escape");
+    assert.equal(await title.inputValue(), "");
+    await title.fill("Alpha rollout");
+    await title.press("Enter");
+    await page.getByLabel("Estimate").first().fill("42.50");
+    await page.getByLabel("Estimate").first().press("Enter");
+    await page.getByLabel("Open Alpha rollout").waitFor();
+
+    await page.getByLabel("Open Alpha rollout").click();
+    await page.getByLabel("Collection properties").waitFor();
+    assert.equal(
+      await page
+        .getByLabel("Collection properties")
+        .getByRole("textbox", { name: "Estimate" })
+        .inputValue(),
+      "42.50",
+    );
+    await page.goBack();
+    await page.getByRole("grid").waitFor();
+
+    await page.getByRole("button", { name: "History" }).click();
+    const historyDialog = page.getByRole("dialog", {
+      name: "Collection history",
+    });
+    await historyDialog.getByText("Title Updated", { exact: true }).waitFor();
+    await historyDialog.getByText("Value Set", { exact: true }).waitFor();
+    await historyDialog.locator("button").first().click();
+
+    await page.getByLabel("Collection actions").click();
+    await page.getByRole("menuitem", { name: "Import and export" }).click();
+    const interchangeDialog = page.getByRole("dialog", {
+      name: "Import and export",
+    });
+    await interchangeDialog
+      .getByText("CSV is convenient but lossy", { exact: false })
+      .waitFor();
+    await interchangeDialog.locator('input[type="file"]').setInputFiles({
+      name: "delivery.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("Title,Estimate\nImported row,7.25\n"),
+    });
+    await interchangeDialog
+      .getByText("1 records are ready to commit.", { exact: true })
+      .waitFor();
+    await interchangeDialog.getByText("Loss report", { exact: true }).waitFor();
+    await interchangeDialog
+      .getByRole("button", { name: "Commit import" })
+      .click();
+    await waitForText(page, "1 records imported");
+    await waitForText(page, "2 records");
+
+    sql = postgres(databaseUrl, { max: 1 });
+    await sql`
+      with inserted as (
+        insert into pages (
+          slug_id, title, position, parent_page_id, space_id, workspace_id,
+          creator_id, last_updated_by_id, kind
+        )
+        select
+          'browser-scale-' || lpad(series::text, 5, '0'),
+          'Browser scale ' || lpad(series::text, 5, '0'),
+          'browser-scale-' || lpad(series::text, 5, '0'),
+          ${collection.page.id}, ${space.id}, ${collection.workspaceId},
+          ${record.page.creatorId}, ${record.page.creatorId}, 'collection_record'
+        from generate_series(1, 10000) as series
+        returning id, slug_id
+      )
+      insert into collection_records (collection_id, page_id, position, created_by_id)
+      select ${collection.id}, id, slug_id, ${record.page.creatorId} from inserted
+    `;
+    await sql`
+      insert into collection_values (
+        collection_id, record_page_id, property_id, value_type, is_set,
+        number_value, revision, updated_by_id
+      )
+      select
+        ${collection.id}, record.page_id, ${estimate.id}, 'number', true,
+        substring(page.slug_id from 15)::numeric, 1, ${record.page.creatorId}
+      from collection_records record
+      join pages page on page.id = record.page_id
+      where record.collection_id = ${collection.id}
+        and page.slug_id like 'browser-scale-%'
+    `;
+    await page.reload();
+    await waitForText(page, "10,002 records");
+    const grid = page.getByRole("grid");
+    assert.equal(await grid.getAttribute("aria-rowcount"), "10003");
+    assert.ok(
+      (await grid.getByRole("row").count()) < 60,
+      "10,002 records keep a bounded DOM window",
+    );
+    const viewport = grid.locator("[class*='viewport']");
+    for (let index = 0; index < 3; index += 1) {
+      await viewport.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+        element.dispatchEvent(new Event("scroll", { bubbles: true }));
+      });
+      await page.waitForTimeout(500);
+      assert.ok(
+        (await grid.getByRole("row").count()) < 60,
+        "scrolling retains a bounded rendered row window",
+      );
+    }
+
+    await page.screenshot({
+      path: `${outputDir}/collections-desktop.png`,
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await page.getByRole("grid").waitFor();
+    await waitForText(page, "10,002 records");
+    assert.equal(await page.getByRole("grid").isVisible(), true);
+    assert.ok((await page.getByRole("grid").getByRole("row").count()) > 1);
+    assert.ok(
+      await page
+        .getByRole("grid")
+        .locator("[class*='viewport']")
+        .evaluate((element) => element.scrollWidth > element.clientWidth),
+      "narrow view keeps wide data inside the Table scroller",
+    );
+    await page.screenshot({
+      path: `${outputDir}/collections-narrow.png`,
+      fullPage: true,
+    });
+
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(serverErrors, []);
+    console.log(
+      "PASS: setup, feature gate, create, typed edit, keyboard cancel/commit, record page, history, CSV preview/commit, saved width, 10k bounded scroll, narrow viewport",
+    );
+  } finally {
+    await sql?.end({ timeout: 5 });
+    await browser.close();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

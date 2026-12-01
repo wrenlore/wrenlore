@@ -94,24 +94,27 @@ export function CollectionPage({ page }: { page: IPage }) {
   const properties = new Map(
     collection?.properties.map((property) => [property.id, property]) ?? [],
   );
-  const gridTemplate = visibleFields
-    .map((field) => {
-      const key =
-        field.kind === "title" ? "title" : `property:${field.propertyId}`;
-      const configured = view?.definition.columnConfig[key]?.width;
-      return `${configured ?? (field.kind === "title" ? 280 : 190)}px`;
-    })
+  const columnWidths = visibleFields.map((field) => {
+    const key =
+      field.kind === "title" ? "title" : `property:${field.propertyId}`;
+    const configured = view?.definition.columnConfig[key]?.width;
+    return configured ?? (field.kind === "title" ? 280 : 190);
+  });
+  const gridTemplate = columnWidths
+    .map((width) => `${width}px`)
     .concat("44px")
     .join(" ");
+  const gridWidth = columnWidths.reduce((sum, width) => sum + width, 44);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(560);
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const end = Math.min(
-    total,
+    rows.length,
     Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
   );
+  const canvasRows = rows.length + (rowsQuery.hasNextPage ? 1 : 0);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -126,8 +129,7 @@ export function CollectionPage({ page }: { page: IPage }) {
 
   useEffect(() => {
     if (
-      end >= rows.length - 10 &&
-      end > rows.length &&
+      end >= Math.max(0, rows.length - 10) &&
       rowsQuery.hasNextPage &&
       !rowsQuery.isFetchingNextPage
     ) {
@@ -262,47 +264,47 @@ export function CollectionPage({ page }: { page: IPage }) {
 
       <div className={classes.tableFrame} role="grid" aria-rowcount={total + 1}>
         <div
-          className={classes.headerRow}
-          role="row"
-          style={{ gridTemplateColumns: gridTemplate }}
-        >
-          {visibleFields.map((field) => {
-            const property =
-              field.kind === "property"
-                ? properties.get(field.propertyId)
-                : undefined;
-            return (
-              <div
-                className={classes.headerCell}
-                role="columnheader"
-                key={fieldKey(field)}
-              >
-                {property && collection.permissions.canEdit ? (
-                  <button
-                    type="button"
-                    className={classes.fieldButton}
-                    onClick={() => {
-                      setEditingProperty(property);
-                      fieldActions.open();
-                    }}
-                  >
-                    {property.name}
-                  </button>
-                ) : (
-                  <span>
-                    {field.kind === "title" ? "Title" : property?.name}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-          <div className={classes.headerCell} role="columnheader" />
-        </div>
-        <div
           ref={viewportRef}
           className={classes.viewport}
           onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         >
+          <div
+            className={classes.headerRow}
+            role="row"
+            style={{ gridTemplateColumns: gridTemplate, width: gridWidth }}
+          >
+            {visibleFields.map((field) => {
+              const property =
+                field.kind === "property"
+                  ? properties.get(field.propertyId)
+                  : undefined;
+              return (
+                <div
+                  className={classes.headerCell}
+                  role="columnheader"
+                  key={fieldKey(field)}
+                >
+                  {property && collection.permissions.canEdit ? (
+                    <button
+                      type="button"
+                      className={classes.fieldButton}
+                      onClick={() => {
+                        setEditingProperty(property);
+                        fieldActions.open();
+                      }}
+                    >
+                      {property.name}
+                    </button>
+                  ) : (
+                    <span>
+                      {field.kind === "title" ? "Title" : property?.name}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+            <div className={classes.headerCell} role="columnheader" />
+          </div>
           {rowsQuery.isLoading ? (
             <div className={classes.state}>
               <Loader size="sm" />
@@ -317,7 +319,7 @@ export function CollectionPage({ page }: { page: IPage }) {
           ) : (
             <div
               className={classes.rowCanvas}
-              style={{ height: total * ROW_HEIGHT }}
+              style={{ height: canvasRows * ROW_HEIGHT, width: gridWidth }}
             >
               {Array.from({ length: Math.max(0, end - start) }, (_, offset) => {
                 const index = start + offset;
@@ -340,6 +342,7 @@ export function CollectionPage({ page }: { page: IPage }) {
                     style={{
                       top: index * ROW_HEIGHT,
                       gridTemplateColumns: gridTemplate,
+                      width: gridWidth,
                     }}
                   >
                     {visibleFields.map((field) => {
