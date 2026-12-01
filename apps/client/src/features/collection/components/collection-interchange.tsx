@@ -11,6 +11,11 @@ import {
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useState } from "react";
+import { useAtom } from "jotai";
+import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom";
+import { sortPositionKeys } from "@/features/page/tree/utils/utils";
+import { useQueryEmit } from "@/features/websocket/use-query-emit";
+import { queryClient } from "@/main";
 import { saveAs } from "file-saver";
 import type { CollectionInfo } from "../types/collection.types";
 import {
@@ -49,6 +54,8 @@ export function CollectionInterchange({
   const [mode, setMode] = useState<"csv" | "canonical">("csv");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
+  const [treeData, setTreeData] = useAtom(treeDataAtom);
+  const emit = useQueryEmit();
 
   const exportFile = async () => {
     setBusy(true);
@@ -109,10 +116,44 @@ export function CollectionInterchange({
     if (!preview) return;
     setBusy(true);
     try {
-      await commitCollectionImport({
+      const result = await commitCollectionImport({
         stageId: preview.stageId,
         expectedSchemaRevision: preview.expectedSchemaRevision,
       });
+      if (mode === "canonical" && result.page) {
+        const page = result.page;
+        const node = {
+          id: page.id,
+          slugId: page.slugId,
+          name: page.title,
+          icon: page.icon,
+          kind: "collection" as const,
+          position: page.position,
+          spaceId: page.spaceId,
+          parentPageId: page.parentPageId,
+          hasChildren: false,
+          canEdit: true,
+          children: [],
+        };
+        const nextTree = sortPositionKeys([
+          ...treeData.filter((candidate) => candidate.id !== page.id),
+          node,
+        ]);
+        const index = nextTree.findIndex(
+          (candidate) => candidate.id === page.id,
+        );
+        setTreeData(nextTree);
+        await queryClient.invalidateQueries({
+          queryKey: ["root-sidebar-pages", page.spaceId],
+        });
+        setTimeout(() => {
+          emit({
+            operation: "addTreeNode",
+            spaceId: page.spaceId,
+            payload: { parentId: null, index, data: node },
+          });
+        }, 50);
+      }
       notifications.show({
         message: `${preview.recordCount} records imported.`,
       });

@@ -29,6 +29,7 @@ import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { searchSpotlight } from "@/features/search/constants.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { getPageById } from "@/features/page/services/page-service";
+import { getCollectionRecordInfo } from "@/features/collection/services/collection-service";
 
 export interface TitleEditorProps {
   pageId: string;
@@ -187,12 +188,19 @@ export function TitleEditor({
       })
       .catch(async () => {
         try {
-          const latestPage = await getPageById({ pageId });
+          const [latestPage, latestRecord] = await Promise.all([
+            getPageById({ pageId }),
+            titleRevision.current !== undefined
+              ? getCollectionRecordInfo(pageId)
+              : Promise.resolve(undefined),
+          ]);
           if (previousPageId.current !== pageId) return;
           const latestTitle = latestPage.title ?? "";
           latestServerTitle.current = latestTitle;
           previousServerTitle.current = latestTitle;
-          if (latestPage.titleRevision !== undefined) {
+          if (latestRecord) {
+            latestServerRevision.current = latestRecord.record.titleRevision;
+          } else if (latestPage.titleRevision !== undefined) {
             latestServerRevision.current = latestPage.titleRevision;
           }
           titleRevision.current = latestServerRevision.current;

@@ -193,6 +193,35 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       ]),
     );
 
+    const emptySchemaRecord = await service.createRecord(
+      {
+        collectionId: collection.id,
+        title: 'No properties yet',
+        initialValues: {},
+      },
+      owner,
+    );
+    const emptySchemaQuery = await service.query(
+      { collectionId: collection.id, limit: 50 },
+      owner,
+    );
+    expect(emptySchemaQuery.rows).toHaveLength(1);
+    expect(emptySchemaQuery.rows[0].pageId).toBe(emptySchemaRecord.page.id);
+    const emptyArchive = await service.exportCanonicalArchive(
+      collection.id,
+      owner,
+    );
+    expect(emptyArchive.collection.properties).toEqual([]);
+    expect(emptyArchive.collection.records).toHaveLength(1);
+    expect(emptyArchive.collection.records[0].values).toEqual([]);
+    await service.archiveRecord(
+      {
+        collectionId: collection.id,
+        recordPageId: emptySchemaRecord.page.id,
+      },
+      owner,
+    );
+
     const estimate = await service.createProperty(
       {
         collectionId: collection.id,
@@ -1211,6 +1240,46 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         }),
       ]),
     );
+
+    await db
+      .updateTable('users')
+      .set({ deactivatedAt: null })
+      .where('id', '=', deniedUser.id)
+      .execute();
+    const commitRaceCanonical = structuredClone(canonical) as any;
+    const commitRacePersonValue = commitRaceCanonical.collection.records
+      .flatMap((record: any) => record.values)
+      .find((value: any) => value.propertyId === assignee.id);
+    commitRacePersonValue.personUserId = deniedUser.id;
+    const commitRacePreview = await service.previewCanonicalArchive(
+      {
+        spaceId: space.id,
+        archive: commitRaceCanonical,
+        expectedSchemaRevision: canonical.collection.schemaRevision,
+      },
+      owner,
+    );
+    expect(commitRacePreview.valid).toBe(true);
+    await db
+      .updateTable('users')
+      .set({ deactivatedAt: new Date() })
+      .where('id', '=', deniedUser.id)
+      .execute();
+    await expect(
+      service.commitImport(
+        {
+          stageId: commitRacePreview.stageId,
+          expectedSchemaRevision: commitRacePreview.expectedSchemaRevision,
+        },
+        owner,
+        workspace,
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: expect.objectContaining({
+        message: expect.stringContaining('current workspace users'),
+      }),
+    });
 
     const eventsBeforeRoundTrip = await service.events(
       { collectionId: collection.id, limit: 100 },

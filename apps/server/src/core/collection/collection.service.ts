@@ -1595,7 +1595,7 @@ export class CollectionService {
 
     const pageIds = baseRows.map((row) => row.pageId);
     const values =
-      pageIds.length === 0
+      pageIds.length === 0 || properties.length === 0
         ? []
         : await this.db
             .selectFrom('collectionValues')
@@ -1970,10 +1970,13 @@ export class CollectionService {
     if (!collectionPage) {
       throw new NotFoundException('Collection page not found');
     }
-    const archiveOptions = await this.collections.listOptions(
-      archiveProperties.map((property) => property.id),
-      true,
-    );
+    const archiveOptions =
+      archiveProperties.length > 0
+        ? await this.collections.listOptions(
+            archiveProperties.map((property) => property.id),
+            true,
+          )
+        : [];
     const pageIds = rows.map((row) => row.pageId);
     const [recordRows, values] = await Promise.all([
       pageIds.length
@@ -2203,7 +2206,7 @@ export class CollectionService {
     }
     const pageIds = baseRows.map((row) => row.pageId);
     const values =
-      pageIds.length === 0
+      pageIds.length === 0 || properties.length === 0
         ? []
         : await this.db
             .selectFrom('collectionValues')
@@ -2702,6 +2705,34 @@ export class CollectionService {
         );
         if (!locked || locked.status !== 'pending') {
           throw new ConflictException({ code: 'COLLECTION_IMPORT_STALE' });
+        }
+        const personIds = [
+          ...new Set(
+            source.records
+              .flatMap((record: any) => record.values ?? [])
+              .filter(
+                (value: any) =>
+                  value.valueType === 'person' &&
+                  value.isSet &&
+                  typeof value.personUserId === 'string',
+              )
+              .map((value: any) => value.personUserId),
+          ),
+        ] as string[];
+        if (personIds.length > 0) {
+          const activePeople = await trx
+            .selectFrom('users')
+            .select('id')
+            .where('id', 'in', personIds)
+            .where('workspaceId', '=', workspace.id)
+            .where('deletedAt', 'is', null)
+            .where('deactivatedAt', 'is', null)
+            .execute();
+          if (activePeople.length !== personIds.length) {
+            throw new BadRequestException(
+              'Canonical Person values must reference current workspace users',
+            );
+          }
         }
         await trx
           .insertInto('pages')
