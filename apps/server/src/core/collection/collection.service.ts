@@ -757,6 +757,11 @@ export class CollectionService {
           throw this.revisionConflict('COLLECTION_VIEW_CONFLICT', view, dto);
         }
         const definition = this.definitionFromView(view);
+        if (definition.visibleColumns.length >= 100) {
+          throw new BadRequestException(
+            'A Table view can show at most 100 columns',
+          );
+        }
         const field = { kind: 'property' as const, propertyId: property.id };
         const nextDefinition: CollectionViewDefinitionV1 = {
           ...definition,

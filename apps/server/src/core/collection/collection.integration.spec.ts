@@ -222,6 +222,44 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       },
     });
 
+    await db
+      .updateTable('collectionViews')
+      .set({
+        visibleColumns: Array.from({ length: 100 }, () => ({
+          kind: 'title',
+        })),
+      })
+      .where('id', '=', collection.views[0].id)
+      .execute();
+    await expect(
+      service.createProperty(
+        {
+          collectionId: collection.id,
+          expectedSchemaRevision: 2,
+          name: 'Overflow',
+          type: 'text',
+          viewId: collection.views[0].id,
+          expectedViewRevision: 2,
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    const afterOverflow = await service.getCollection(collection.id, owner);
+    expect(afterOverflow.schemaRevision).toBe(2);
+    expect(
+      afterOverflow.properties.some((property) => property.name === 'Overflow'),
+    ).toBe(false);
+    await db
+      .updateTable('collectionViews')
+      .set({
+        visibleColumns: [
+          { kind: 'title' },
+          { kind: 'property', propertyId: estimate.id },
+        ],
+      })
+      .where('id', '=', collection.views[0].id)
+      .execute();
+
     const summary = await service.createProperty(
       {
         collectionId: collection.id,
