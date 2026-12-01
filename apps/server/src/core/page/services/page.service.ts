@@ -1323,23 +1323,13 @@ export class PageService {
         'Structured pages require an explicit Collection retention operation',
       );
     }
-    // Get all descendant IDs (including the page itself) using recursive CTE
-    const descendants = await this.db
-      .withRecursive('page_descendants', (db) =>
-        db
-          .selectFrom('pages')
-          .select(['id'])
-          .where('id', '=', pageId)
-          .unionAll((exp) =>
-            exp
-              .selectFrom('pages as p')
-              .select(['p.id'])
-              .innerJoin('page_descendants as pd', 'pd.id', 'p.parentPageId'),
-          ),
-      )
-      .selectFrom('page_descendants')
-      .selectAll()
-      .execute();
+
+    const descendants = await this.getPageSubtree(pageId);
+    if (descendants.some((page) => page.kind !== 'document')) {
+      throw new BadRequestException(
+        'Structured pages require an explicit Collection retention operation',
+      );
+    }
 
     const pageIds = descendants.map((d) => d.id);
 
@@ -1370,6 +1360,25 @@ export class PageService {
     }
   }
 
+  private async getPageSubtree(pageId: string) {
+    return this.db
+      .withRecursive('page_descendants', (db) =>
+        db
+          .selectFrom('pages')
+          .select(['id', 'kind'])
+          .where('id', '=', pageId)
+          .unionAll((exp) =>
+            exp
+              .selectFrom('pages as p')
+              .select(['p.id', 'p.kind'])
+              .innerJoin('page_descendants as pd', 'pd.id', 'p.parentPageId'),
+          ),
+      )
+      .selectFrom('page_descendants')
+      .selectAll()
+      .execute();
+  }
+
   async removePage(
     pageId: string,
     userId: string,
@@ -1379,6 +1388,12 @@ export class PageService {
     if (page?.kind !== 'document') {
       throw new BadRequestException(
         'Use the Collection archive action for structured pages',
+      );
+    }
+    const subtree = await this.getPageSubtree(pageId);
+    if (subtree.some((descendant) => descendant.kind !== 'document')) {
+      throw new BadRequestException(
+        'Use Collection archive before deleting a document containing structured pages',
       );
     }
     await this.pageRepo.removePage(pageId, userId, workspaceId);

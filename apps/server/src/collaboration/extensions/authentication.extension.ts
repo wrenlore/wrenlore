@@ -8,6 +8,7 @@ import {
 import { TokenService } from '../../core/auth/services/token.service';
 import { UserRepo } from '@wrenlore/db/repos/user/user.repo';
 import { PageRepo } from '@wrenlore/db/repos/page/page.repo';
+import { InstanceSettingRepo } from '@wrenlore/db/repos/instance-setting/instance-setting.repo';
 import { SpaceMemberRepo } from '@wrenlore/db/repos/space/space-member.repo';
 import { PagePermissionRepo } from '@wrenlore/db/repos/page/page-permission.repo';
 import { findHighestUserSpaceRole } from '@wrenlore/db/repos/space/utils';
@@ -26,6 +27,7 @@ export class AuthenticationExtension implements Extension {
     private pageRepo: PageRepo,
     private readonly spaceMemberRepo: SpaceMemberRepo,
     private readonly pagePermissionRepo: PagePermissionRepo,
+    private readonly instanceSettingRepo: InstanceSettingRepo,
   ) {}
 
   async onAuthenticate(data: onAuthenticatePayload) {
@@ -99,6 +101,16 @@ export class AuthenticationExtension implements Extension {
 
     if (page.deletedAt) {
       data.connectionConfig.readOnly = true;
+    }
+
+    if (
+      page.kind !== 'document' &&
+      !(await this.instanceSettingRepo.isCollectionsEnabled(page.workspaceId))
+    ) {
+      data.connectionConfig.readOnly = true;
+      this.logger.debug(
+        `User ${user.id} granted readonly access to disabled Collection page: ${pageId}`,
+      );
     }
 
     this.logger.debug(`Authenticated user ${user.id} on page ${pageId}`);

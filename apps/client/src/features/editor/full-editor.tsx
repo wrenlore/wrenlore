@@ -32,6 +32,8 @@ export function FullEditor({
 }: FullEditorProps) {
   const [user] = useAtom(userAtom);
   const fullPageWidth = user.settings?.preferences?.fullPageWidth;
+  const editorEditable =
+    editable && (!requireTitleRevision || expectedTitleRevision !== undefined);
 
   return (
     <Container
@@ -44,15 +46,12 @@ export function FullEditor({
         slugId={slugId}
         title={title}
         spaceSlug={spaceSlug}
-        editable={
-          editable &&
-          (!requireTitleRevision || expectedTitleRevision !== undefined)
-        }
+        editable={editorEditable}
         expectedTitleRevision={expectedTitleRevision}
       />
       <MemoizedPageEditor
         pageId={pageId}
-        editable={editable}
+        editable={editorEditable}
         content={content}
       />
     </Container>

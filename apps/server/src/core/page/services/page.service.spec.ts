@@ -638,4 +638,56 @@ describe('PageService page permissions', () => {
       }),
     );
   });
+  it.each([
+    [
+      'soft delete',
+      (service: PageService) =>
+        service.removePage(page.id, authUser.id, page.workspaceId),
+    ],
+    [
+      'permanent delete',
+      (service: PageService) => service.forceDelete(page.id, page.workspaceId),
+    ],
+  ])(
+    'rejects generic %s for a document subtree containing a Collection',
+    async (_operation, invoke) => {
+      const root = { ...page, kind: 'document' } as any;
+      const subtreeQuery = {
+        selectFrom: jest.fn().mockReturnThis(),
+        selectAll: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue([
+          { id: root.id, kind: 'document' },
+          { id: 'collection-page-id', kind: 'collection' },
+        ]),
+      };
+      const db = {
+        withRecursive: jest.fn().mockReturnValue(subtreeQuery),
+        deleteFrom: jest.fn(),
+      };
+      const pageRepo = {
+        findById: jest.fn().mockResolvedValue(root),
+        removePage: jest.fn(),
+      };
+      const queue = { add: jest.fn() };
+      const service = new PageService(
+        pageRepo as any,
+        {} as any,
+        {} as any,
+        db as any,
+        {} as any,
+        queue as any,
+        queue as any,
+        queue as any,
+        { emit: jest.fn() } as any,
+        {} as any,
+        {} as any,
+        {} as any,
+      );
+
+      await expect(invoke(service)).rejects.toThrow(/Collection/);
+      expect(pageRepo.removePage).not.toHaveBeenCalled();
+      expect(queue.add).not.toHaveBeenCalled();
+      expect(db.deleteFrom).not.toHaveBeenCalled();
+    },
+  );
 });
