@@ -44,6 +44,7 @@ async function main() {
     acceptDownloads: true,
   });
   const page = await context.newPage();
+  let touchContext;
   const pageErrors = [];
   const serverErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -101,6 +102,7 @@ async function main() {
       .click();
     const collection = await responseData(await collectionResponsePromise);
     await page.getByRole("grid").waitFor();
+    const collectionUrl = page.url();
     assert.equal(
       await page.getByRole("grid").getAttribute("aria-rowcount"),
       "1",
@@ -266,13 +268,72 @@ async function main() {
       fullPage: true,
     });
 
+    touchContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const touchErrors = [];
+    const touchPage = await touchContext.newPage();
+    touchPage.on("pageerror", (error) => touchErrors.push(error.message));
+    const touchLogin = await touchContext.request.post(
+      `${baseUrl}/api/auth/login`,
+      {
+        data: {
+          email: "collections-rc@example.test",
+          password: "Collections-RC-2026!",
+        },
+      },
+    );
+    assert.equal(touchLogin.ok(), true);
+    await touchPage.goto(collectionUrl);
+    await waitForText(touchPage, "10,002 records");
+    const touchGrid = touchPage.getByRole("grid");
+    assert.equal(await touchGrid.getAttribute("aria-rowcount"), "10003");
+    await touchPage.getByRole("button", { name: "New record" }).tap();
+    await waitForText(touchPage, "10,003 records");
+
+    const touchViewport = touchGrid.locator("[class*='viewport']");
+    const box = await touchViewport.boundingBox();
+    assert.ok(box, "touch Table viewport has a measurable hit target");
+    const beforeTouchScroll = await touchViewport.evaluate(
+      (element) => element.scrollTop,
+    );
+    const cdp = await touchContext.newCDPSession(touchPage);
+    const x = box.x + Math.min(box.width / 2, 180);
+    const startY = box.y + Math.min(box.height - 30, 300);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y: startY }],
+    });
+    for (const delta of [50, 100, 150, 200]) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x, y: startY - delta }],
+      });
+    }
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await touchPage.waitForTimeout(500);
+    assert.ok(
+      (await touchViewport.evaluate((element) => element.scrollTop)) >
+        beforeTouchScroll,
+      "a touch drag scrolls the Table instead of entering a cell editor",
+    );
+    assert.deepEqual(touchErrors, []);
+    await touchContext.close();
+    touchContext = undefined;
+
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(serverErrors, []);
     console.log(
-      "PASS: setup, feature gate, create, typed edit, keyboard cancel/commit, record page, history, CSV preview/commit, saved width, 10k bounded scroll, narrow viewport",
+      "PASS: setup, feature gate, create, typed edit, keyboard cancel/commit, record page, history, CSV preview/commit, saved width, 10k bounded scroll, narrow viewport, touch tap/scroll",
     );
   } finally {
     await sql?.end({ timeout: 5 });
+    await touchContext?.close();
     await browser.close();
   }
 }
