@@ -1877,47 +1877,36 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       throw new Error('No PostgreSQL lock wait observed on the collections row');
     };
 
-    // Backend PID of the paused first writer: the only idle-in-transaction
-    // session while the test is between its two synchronized steps.
-    const findIdleTxnPid = async (onDb: Kysely<any>, queryPattern: string) => {
-      for (let attempt = 0; attempt < 100; attempt += 1) {
-        const row = await onDb
-          .selectFrom('pg_stat_activity')
-          .select('pid')
-          .where('state', 'like', 'idle in transaction%')
-          .where('query', 'like', queryPattern)
-          .where('pid', '!=', sql`pg_backend_pid()`)
-          .executeTakeFirst();
-        if (row) return Number(row.pid);
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      throw new Error(`No idle-in-transaction backend matching ${queryPattern}`);
-    };
+    async function backendPid(trx: Kysely<any>): Promise<number> {
+      const result = await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(trx);
+      return result.rows[0].pid;
+    }
 
-    // Proves the second writer is queued on the first writer's transaction
-    // (pg_blocking_pids) before the first writer is released, so the test
-    // exercises the real interleaving instead of a fixed delay.
-    const assertBlockedBy = async (
-      onDb: Kysely<any>,
-      blockerPid: number,
-      blockedQuery: string,
-    ) => {
+    // Capture the PID on the schema writer's own transaction, before it takes its first lock.
+    function observeSchemaWriter(repo: CollectionRepo): Promise<number> {
+      let reportPid!: (pid: number) => void;
+      const pid = new Promise<number>((resolve) => {
+        reportPid = resolve;
+      });
+      const findById = repo.findById.bind(repo);
+      const spy = jest.spyOn(repo, 'findById').mockImplementation(async (id, trx, withLock) => {
+        if (trx && withLock) reportPid(await backendPid(trx));
+        return findById(id, trx, withLock);
+      });
+      restored.push(() => spy.mockRestore());
+      return pid;
+    }
+
+    async function assertBlockedBy(blockerPid: number, waiterPid: number) {
       for (let attempt = 0; attempt < 100; attempt += 1) {
-        const row = await onDb
-          .selectFrom('pg_stat_activity')
-          .select(['pid', sql`pg_blocking_pids(pid)::int[]`.as('blockers')])
-          .where('wait_event_type', '=', 'Lock')
-          .where('wait_event', '=', 'transactionid')
-          .where('query', 'like', blockedQuery)
-          .where('pid', '!=', sql`pg_backend_pid()`)
-          .executeTakeFirst();
-        if (row && (row.blockers as number[]).includes(blockerPid)) return;
+        const result = await sql<{ blocked: boolean }>`
+          select ${blockerPid}::int = any(pg_blocking_pids(${waiterPid}::int)) as blocked
+        `.execute(db);
+        if (result.rows[0].blocked) return;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      throw new Error(
-        `pg_blocking_pids() never reported ${blockerPid} blocking ${blockedQuery}`,
-      );
-    };
+      throw new Error(`PostgreSQL backend ${waiterPid} never waited for backend ${blockerPid}`);
+    }
 
     it('blocks archiving a property referenced only by creationDefaults', async () => {
       const { collection, property, view } = await makeCollection(
@@ -2068,35 +2057,27 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       expect(rows.rows).toEqual([]);
     });
 
-    const gateRepoBefore = (
-      repo: any,
-      method: string,
-      shouldGate: (...args: any[]) => boolean = (trxIndex: number) => true,
-    ) => {
-      const original = repo[method].bind(repo);
-      let reached: () => void = () => undefined;
-      let release: () => void = () => undefined;
-      const reachedPromise = new Promise<void>((resolve) => {
-        reached = resolve;
+    function pauseCellInsert(repo: CollectionRepo) {
+      let reportPid!: (pid: number) => void;
+      const reached = new Promise<number>((resolve) => {
+        reportPid = resolve;
       });
-      const releasePromise = new Promise<void>((resolve) => {
+      let release!: () => void;
+      const resume = new Promise<void>((resolve) => {
         release = resolve;
       });
-      let armed = true;
-      repo[method] = async (...args: any[]) => {
-        if (armed && shouldGate(...args)) {
-          armed = false;
-          reached();
-          await releasePromise;
-        }
-        return original(...args);
-      };
+      const insertValue = repo.insertValue.bind(repo);
+      const spy = jest.spyOn(repo, 'insertValue').mockImplementation(async (data, trx) => {
+        reportPid(await backendPid(trx));
+        await resume;
+        return insertValue(data, trx);
+      });
       restored.push(() => {
-        repo[method] = original;
+        spy.mockRestore();
         release();
       });
-      return { reachedPromise, release };
-    };
+      return { reached, release };
+    }
 
     it('does not deadlock a cell write against a view save using the property as a default', async () => {
       const { collection, property, view } = await makeCollection(
@@ -2118,11 +2099,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       // the collections row. The view save holds the collections row and
       // waits for the same property. FOR NO KEY UPDATE on the collection
       // row keeps these compatible; FOR UPDATE deadlocks (40P01).
-      const { reachedPromise, release } = gateRepoBefore(
-        (service as any).collections,
-        'insertValue',
-        (_data: any, trx: any) => trx !== undefined,
-      );
+      const cell = pauseCellInsert((service as any).collections);
 
       const valuePromise = service.setValue(
         {
@@ -2134,7 +2111,8 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         },
         owner,
       );
-      await reachedPromise;
+      const blockerPid = await cell.reached;
+      const waiterPid = observeSchemaWriter((serviceB as any).collections);
 
       const viewPromise = serviceB.updateView({
         viewId: view.id,
@@ -2144,14 +2122,11 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
           creationDefaults: { [property.id]: 'low' },
         }),
       } as any, owner);
-      const writerPid = await findIdleTxnPid(db2, '%collection%');
-      await assertBlockedBy(
-        db2,
-        writerPid,
-        '%collection_properties%for update%',
-      );
-
-      release();
+      try {
+        await assertBlockedBy(blockerPid, await waiterPid);
+      } finally {
+        cell.release();
+      }
       const [valueResult, viewResult] = await Promise.allSettled([
         valuePromise,
         viewPromise,
@@ -2200,11 +2175,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       // the option row. The rename holds the option FOR UPDATE and waits
       // for the property. Locking the property before the option keeps
       // the two orders compatible.
-      const { reachedPromise, release } = gateRepoBefore(
-        (service as any).collections,
-        'insertValue',
-        (_data: any, trx: any) => trx !== undefined,
-      );
+      const cell = pauseCellInsert((service as any).collections);
 
       const valuePromise = service.setValue(
         {
@@ -2216,21 +2187,19 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         },
         owner,
       );
-      await reachedPromise;
+      const blockerPid = await cell.reached;
+      const waiterPid = observeSchemaWriter((serviceB as any).collections);
 
       const renamePromise = serviceB.updateOption({
         optionId: selectOption.id,
         expectedRevision: selectOption.revision,
         name: 'Opened',
       } as any, owner);
-      const writerPid = await findIdleTxnPid(db, '%collection%');
-      await assertBlockedBy(
-        db,
-        writerPid,
-        '%collection_properties%for update%',
-      );
-
-      release();
+      try {
+        await assertBlockedBy(blockerPid, await waiterPid);
+      } finally {
+        cell.release();
+      }
       const [valueResult, renameResult] = await Promise.allSettled([
         valuePromise,
         renamePromise,
