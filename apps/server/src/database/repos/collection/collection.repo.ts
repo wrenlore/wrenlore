@@ -73,8 +73,12 @@ export class CollectionRepo {
       .executeTakeFirst();
   }
 
-  listProperties(collectionId: string, includeArchived = false) {
-    let query = this.db
+  listProperties(
+    collectionId: string,
+    includeArchived = false,
+    trx?: KyselyTransaction,
+  ) {
+    let query = dbOrTx(this.db, trx)
       .selectFrom('collectionProperties')
       .selectAll()
       .where('collectionId', '=', collectionId)
@@ -133,8 +137,12 @@ export class CollectionRepo {
       .executeTakeFirstOrThrow();
   }
 
-  listViews(collectionId: string, includeArchived = false) {
-    let query = this.db
+  listViews(
+    collectionId: string,
+    includeArchived = false,
+    trx?: KyselyTransaction,
+  ) {
+    let query = dbOrTx(this.db, trx)
       .selectFrom('collectionViews')
       .selectAll()
       .where('collectionId', '=', collectionId)
