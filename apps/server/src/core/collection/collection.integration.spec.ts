@@ -1826,7 +1826,12 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       await db2.destroy();
     });
 
-    const gateRepo = (repo: any, method: string) => {
+    const gateRepo = (
+      repo: any,
+      method: string,
+      shouldGate: (...args: any[]) => boolean = (...args) =>
+        args[1] === undefined,
+    ) => {
       const original = repo[method].bind(repo);
       let reached: () => void = () => undefined;
       let release: () => void = () => undefined;
@@ -1839,8 +1844,7 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       let armed = true;
       repo[method] = async (...args: any[]) => {
         const row = await original(...args);
-        const withoutTrx = args[1] === undefined;
-        if (armed && withoutTrx) {
+        if (armed && shouldGate(...args)) {
           armed = false;
           reached();
           await releasePromise;
@@ -1852,6 +1856,25 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         release();
       });
       return { reachedPromise, release };
+    };
+
+    // Proves the second writer is queued on the collections row lock inside
+    // PostgreSQL, so the passing assertion reflects real serialization and
+    // not read timing.
+    const assertCollectionLockWait = async (onDb: Kysely<any>) => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const row = await onDb
+          .selectFrom('pg_stat_activity')
+          .select(sql`count(*)::int`.as('waiting'))
+          .where('wait_event_type', '=', 'Lock')
+          .where('wait_event', '=', 'transactionid')
+          .where('query', 'like', '%collections%for %update%')
+          .where('pid', '!=', sql`pg_backend_pid()`)
+          .executeTakeFirstOrThrow();
+        if (Number(row.waiting) > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error('No PostgreSQL lock wait observed on the collections row');
     };
 
     it('blocks archiving a property referenced only by creationDefaults', async () => {
@@ -1914,52 +1937,17 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
 
     it('re-checks view dependencies under the collection lock when the view commits first', async () => {
       const { collection, property, view } = await makeCollection(
-        service,
+        serviceB,
         'Race view wins',
       );
-      const { reachedPromise, release } = gateRepo(
-        (service as any).collections,
-        'findById',
-      );
-
-      const archivePromise = service.archiveProperty(
-        { propertyId: property.id, expectedRevision: property.revision },
-        owner,
-      );
-      await reachedPromise;
-
-      await serviceB.updateView({
-        viewId: view.id,
-        expectedRevision: view.revision,
-        name: 'Table',
-        definition: viewDefinition(view, {
-          visibleColumns: [
-            { kind: 'title' },
-            { kind: 'property', propertyId: property.id },
-          ],
-        }),
-      } as any, owner);
-
-      release();
-      await expect(archivePromise).rejects.toMatchObject({
-        response: {
-          code: 'COLLECTION_PROPERTY_IN_USE',
-          references: [{ viewId: view.id, kind: 'visibleColumn' }],
-        },
-      });
-
-      const rows = await serviceB.query({ collectionId: collection.id }, owner);
-      expect(rows.rows.map((row: any) => row.title)).toEqual([]);
-    });
-
-    it('re-checks property activity under the collection lock when the archive commits first', async () => {
-      const { collection, property, view } = await makeCollection(
-        serviceB,
-        'Race archive wins',
-      );
+      // Pause the view save inside its transaction, after it has taken the
+      // collections lock and read the active properties. The archive must
+      // queue on the held lock; when the view save resumes and commits its
+      // reference, the archive re-reads views under the lock and refuses.
       const { reachedPromise, release } = gateRepo(
         (serviceB as any).collections,
-        'findView',
+        'listProperties',
+        (_id: string, _include: boolean, trx: any) => trx !== undefined,
       );
 
       const viewPromise = serviceB.updateView({
@@ -1975,18 +1963,264 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       } as any, owner);
       await reachedPromise;
 
-      await service.archiveProperty(
+      const archivePromise = service.archiveProperty(
         { propertyId: property.id, expectedRevision: property.revision },
         owner,
       );
+      await assertCollectionLockWait(db);
+
+      release();
+      await expect(archivePromise).rejects.toMatchObject({
+        response: {
+          code: 'COLLECTION_PROPERTY_IN_USE',
+          references: [{ viewId: view.id, kind: 'visibleColumn' }],
+        },
+      });
+      await viewPromise;
+
+      const rows = await service.query({ collectionId: collection.id }, owner);
+      expect(rows.rows).toEqual([]);
+    });
+
+    it('re-checks property activity under the collection lock when the archive commits first', async () => {
+      const { collection, property, view } = await makeCollection(
+        service,
+        'Race archive wins',
+      );
+      // Pause the archive inside its transaction, after it has taken the
+      // collections lock and read the dependent views. The view save must
+      // queue on the held lock; when the archive resumes and commits, the
+      // view save re-reads properties under the lock and rejects.
+      const { reachedPromise, release } = gateRepo(
+        (service as any).collections,
+        'listViews',
+        (_id: string, _include: boolean, trx: any) => trx !== undefined,
+      );
+
+      const archivePromise = service.archiveProperty(
+        { propertyId: property.id, expectedRevision: property.revision },
+        owner,
+      );
+      await reachedPromise;
+
+      const viewPromise = serviceB.updateView({
+        viewId: view.id,
+        expectedRevision: view.revision,
+        name: 'Table',
+        definition: viewDefinition(view, {
+          visibleColumns: [
+            { kind: 'title' },
+            { kind: 'property', propertyId: property.id },
+          ],
+        }),
+      } as any, owner);
+      await assertCollectionLockWait(db2);
 
       release();
       await expect(viewPromise).rejects.toThrow(
         /does not belong to this Collection/,
       );
+      await archivePromise;
 
-      const rows = await service.query({ collectionId: collection.id }, owner);
+      const rows = await serviceB.query({ collectionId: collection.id }, owner);
       expect(rows.rows).toEqual([]);
+    });
+
+    const gateRepoBefore = (
+      repo: any,
+      method: string,
+      shouldGate: (...args: any[]) => boolean = (trxIndex: number) => true,
+    ) => {
+      const original = repo[method].bind(repo);
+      let reached: () => void = () => undefined;
+      let release: () => void = () => undefined;
+      const reachedPromise = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const releasePromise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let armed = true;
+      repo[method] = async (...args: any[]) => {
+        if (armed && shouldGate(...args)) {
+          armed = false;
+          reached();
+          await releasePromise;
+        }
+        return original(...args);
+      };
+      restored.push(() => {
+        repo[method] = original;
+        release();
+      });
+      return { reachedPromise, release };
+    };
+
+    it('does not deadlock a cell write against a view save using the property as a default', async () => {
+      const { collection, property, view } = await makeCollection(
+        service,
+        'Deadlock default write',
+      );
+      const defaultView = await service.updateView({
+        viewId: view.id,
+        expectedRevision: view.revision,
+        name: 'Table',
+        definition: viewDefinition(view, {
+          creationDefaults: { [property.id]: 'low' },
+        }),
+      } as any, owner);
+      const record = await service.createRecord({ collectionId: collection.id }, owner);
+
+      // The cell edit holds the property FOR UPDATE and pauses just before
+      // inserting the value row, whose foreign key takes FOR KEY SHARE on
+      // the collections row. The view save holds the collections row and
+      // waits for the same property. FOR NO KEY UPDATE on the collection
+      // row keeps these compatible; FOR UPDATE deadlocks (40P01).
+      const { reachedPromise, release } = gateRepoBefore(
+        (service as any).collections,
+        'insertValue',
+        (_data: any, trx: any) => trx !== undefined,
+      );
+
+      const valuePromise = service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: record.page.id,
+          propertyId: property.id,
+          expectedRevision: 0,
+          value: 'written',
+        },
+        owner,
+      );
+      await reachedPromise;
+
+      const viewPromise = serviceB.updateView({
+        viewId: view.id,
+        expectedRevision: defaultView.revision,
+        name: 'Table',
+        definition: viewDefinition(view, {
+          creationDefaults: { [property.id]: 'low' },
+        }),
+      } as any, owner);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+
+      release();
+      const [valueResult, viewResult] = await Promise.allSettled([
+        valuePromise,
+        viewPromise,
+      ]);
+      expect(valueResult.status).toBe('fulfilled');
+      expect(viewResult.status).toBe('fulfilled');
+    });
+
+    it('does not deadlock an option rename against a cell write selecting the option', async () => {
+      const { collection, property, view } = await makeCollection(
+        service,
+        'Deadlock option rename',
+      );
+      await service.updateView({
+        viewId: view.id,
+        expectedRevision: view.revision,
+        name: 'Table',
+        definition: viewDefinition(view, {
+          visibleColumns: [
+            { kind: 'title' },
+            { kind: 'property', propertyId: property.id },
+          ],
+        }),
+      } as any, owner);
+      const selectProperty = await service.createProperty(
+        {
+          collectionId: collection.id,
+          expectedSchemaRevision: collection.schemaRevision + 1,
+          name: 'Status',
+          type: 'select',
+        },
+        owner,
+      );
+      const selectOption = await service.createOption(
+        {
+          propertyId: selectProperty.id,
+          expectedPropertyRevision: selectProperty.revision,
+          name: 'Open',
+        },
+        owner,
+      );
+      const record = await service.createRecord({ collectionId: collection.id }, owner);
+
+      // The cell edit holds the select property FOR UPDATE and pauses
+      // before the value insert whose foreign key takes FOR KEY SHARE on
+      // the option row. The rename holds the option FOR UPDATE and waits
+      // for the property. Locking the property before the option keeps
+      // the two orders compatible.
+      const { reachedPromise, release } = gateRepoBefore(
+        (service as any).collections,
+        'insertValue',
+        (_data: any, trx: any) => trx !== undefined,
+      );
+
+      const valuePromise = service.setValue(
+        {
+          collectionId: collection.id,
+          recordPageId: record.page.id,
+          propertyId: selectOption.propertyId,
+          expectedRevision: 0,
+          value: selectOption.id,
+        },
+        owner,
+      );
+      await reachedPromise;
+
+      const renamePromise = serviceB.updateOption({
+        optionId: selectOption.id,
+        expectedRevision: selectOption.revision,
+        name: 'Opened',
+      } as any, owner);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+
+      release();
+      const [valueResult, renameResult] = await Promise.allSettled([
+        valuePromise,
+        renamePromise,
+      ]);
+      expect(valueResult.status).toBe('fulfilled');
+      expect(renameResult.status).toBe('fulfilled');
+    });
+
+    it('rejects a view save after the collection is archived during the request', async () => {
+      const { collection, view } = await makeCollection(
+        serviceB,
+        'Archive during view save',
+      );
+      // Pause after the pre-transaction context read (collection still
+      // active) but before the transaction takes the collections lock.
+      // The archive commits in that window; the in-transaction re-check
+      // of archivedAt must reject the save.
+      const { reachedPromise, release } = gateRepo(
+        serviceB as any,
+        'loadContext',
+        () => true,
+      );
+
+      const viewPromise = serviceB.updateView({
+        viewId: view.id,
+        expectedRevision: view.revision,
+        name: 'Table',
+        definition: viewDefinition(view, {}),
+      } as any, owner);
+      await reachedPromise;
+
+      await service.archiveCollection(
+        {
+          collectionId: collection.id,
+          expectedSchemaRevision: collection.schemaRevision + 1,
+        },
+        owner,
+        workspace,
+      );
+
+      release();
+      await expect(viewPromise).rejects.toThrow('Collection not found');
     });
 
     it('accepts view saves without expectedSchemaRevision from pre-deploy clients', async () => {

@@ -881,7 +881,9 @@ export class CollectionService {
         trx,
         true,
       );
-      if (!collection) throw new NotFoundException('Collection not found');
+      if (!collection || collection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
       const current = await this.collections.findProperty(
         dto.propertyId,
         trx,
@@ -969,7 +971,9 @@ export class CollectionService {
         trx,
         true,
       );
-      if (!collection) throw new NotFoundException('Collection not found');
+      if (!collection || collection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
       const current = await this.collections.findProperty(
         property.id,
         trx,
@@ -1088,8 +1092,9 @@ export class CollectionService {
         trx,
         true,
       );
-      if (!lockedCollection)
+      if (!lockedCollection || lockedCollection.archivedAt) {
         throw new NotFoundException('Collection not found');
+      }
       const current = await this.collections.findProperty(
         property.id,
         trx,
@@ -1201,8 +1206,17 @@ export class CollectionService {
         trx,
         true,
       );
-      if (!lockedCollection)
+      if (!lockedCollection || lockedCollection.archivedAt) {
         throw new NotFoundException('Collection not found');
+      }
+      const lockedProperty = await this.collections.findProperty(
+        property.id,
+        trx,
+        true,
+      );
+      if (!lockedProperty || lockedProperty.archivedAt) {
+        throw new NotFoundException('Property not found');
+      }
       const current = await this.collections.findOption(option.id, trx, true);
       if (!current || current.archivedAt)
         throw new NotFoundException('Option not found');
@@ -1288,8 +1302,17 @@ export class CollectionService {
         trx,
         true,
       );
-      if (!lockedCollection)
+      if (!lockedCollection || lockedCollection.archivedAt) {
         throw new NotFoundException('Collection not found');
+      }
+      const lockedProperty = await this.collections.findProperty(
+        property.id,
+        trx,
+        true,
+      );
+      if (!lockedProperty || lockedProperty.archivedAt) {
+        throw new NotFoundException('Property not found');
+      }
       const current = await this.collections.findOption(option.id, trx, true);
       if (!current || current.archivedAt)
         throw new NotFoundException('Option not found');
@@ -1494,7 +1517,9 @@ export class CollectionService {
         trx,
         true,
       );
-      if (!collection) throw new NotFoundException('Collection not found');
+      if (!collection || collection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
       if (
         dto.expectedSchemaRevision !== undefined &&
         Number(collection.schemaRevision) !== dto.expectedSchemaRevision
