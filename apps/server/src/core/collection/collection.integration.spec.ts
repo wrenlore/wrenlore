@@ -1877,6 +1877,48 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
       throw new Error('No PostgreSQL lock wait observed on the collections row');
     };
 
+    // Backend PID of the paused first writer: the only idle-in-transaction
+    // session while the test is between its two synchronized steps.
+    const findIdleTxnPid = async (onDb: Kysely<any>, queryPattern: string) => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const row = await onDb
+          .selectFrom('pg_stat_activity')
+          .select('pid')
+          .where('state', 'like', 'idle in transaction%')
+          .where('query', 'like', queryPattern)
+          .where('pid', '!=', sql`pg_backend_pid()`)
+          .executeTakeFirst();
+        if (row) return Number(row.pid);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error(`No idle-in-transaction backend matching ${queryPattern}`);
+    };
+
+    // Proves the second writer is queued on the first writer's transaction
+    // (pg_blocking_pids) before the first writer is released, so the test
+    // exercises the real interleaving instead of a fixed delay.
+    const assertBlockedBy = async (
+      onDb: Kysely<any>,
+      blockerPid: number,
+      blockedQuery: string,
+    ) => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const row = await onDb
+          .selectFrom('pg_stat_activity')
+          .select(['pid', sql`pg_blocking_pids(pid)::int[]`.as('blockers')])
+          .where('wait_event_type', '=', 'Lock')
+          .where('wait_event', '=', 'transactionid')
+          .where('query', 'like', blockedQuery)
+          .where('pid', '!=', sql`pg_backend_pid()`)
+          .executeTakeFirst();
+        if (row && (row.blockers as number[]).includes(blockerPid)) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error(
+        `pg_blocking_pids() never reported ${blockerPid} blocking ${blockedQuery}`,
+      );
+    };
+
     it('blocks archiving a property referenced only by creationDefaults', async () => {
       const { collection, property, view } = await makeCollection(
         service,
@@ -2102,7 +2144,12 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
           creationDefaults: { [property.id]: 'low' },
         }),
       } as any, owner);
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      const writerPid = await findIdleTxnPid(db2, '%collection%');
+      await assertBlockedBy(
+        db2,
+        writerPid,
+        '%collection_properties%for update%',
+      );
 
       release();
       const [valueResult, viewResult] = await Promise.allSettled([
@@ -2176,7 +2223,12 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
         expectedRevision: selectOption.revision,
         name: 'Opened',
       } as any, owner);
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      const writerPid = await findIdleTxnPid(db, '%collection%');
+      await assertBlockedBy(
+        db,
+        writerPid,
+        '%collection_properties%for update%',
+      );
 
       release();
       const [valueResult, renameResult] = await Promise.allSettled([
