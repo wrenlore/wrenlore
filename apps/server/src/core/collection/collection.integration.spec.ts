@@ -1705,4 +1705,322 @@ describeIf('Collections server vertical with real PostgreSQL', () => {
     // Retained in CI logs as a concrete 10,000-record scale signal.
     console.info(`COLLECTION_SCALE_10000_QUERY_MS=${scaleElapsedMs}`);
   });
+
+  describe('PR A — schema lock invariants (archive vs view save)', () => {
+    let db2: Kysely<any>;
+    let serviceB: CollectionService;
+    const restored: Array<() => void> = [];
+
+    const viewDefinition = (view: any, overrides: Record<string, unknown>) => ({
+      definitionVersion: 1,
+      layout: 'table',
+      visibleColumns: view.definition.visibleColumns,
+      columnConfig: view.definition.columnConfig,
+      filters: view.definition.filters,
+      sorts: view.definition.sorts,
+      summaries: view.definition.summaries,
+      pageSize: view.definition.pageSize,
+      ...overrides,
+    });
+
+    const makeCollection = async (svc: CollectionService, title: string) => {
+      const collection = await svc.createCollection(
+        { title, spaceId: space.id },
+        owner,
+        workspace,
+      );
+      const property = await svc.createProperty(
+        {
+          collectionId: collection.id,
+          expectedSchemaRevision: collection.schemaRevision,
+          name: 'Priority',
+          type: 'text',
+        },
+        owner,
+      );
+      return { collection, property, view: collection.views[0] };
+    };
+
+    beforeAll(async () => {
+      db2 = new Kysely<any>({
+        dialect: new PostgresJSDialect({
+          postgres: postgres(process.env.COLLECTION_INTEGRATION_DB!),
+        }),
+        plugins: [new CamelCasePlugin()],
+      });
+      const pageRepoB = {
+        findById: async (pageId: string, opts?: { trx?: Kysely<any> }) =>
+          (opts?.trx ?? db2)
+            .selectFrom('pages')
+            .selectAll()
+            .where('id', '=', pageId)
+            .executeTakeFirst(),
+        updatePage: async (data: any, pageId: string, trx?: Kysely<any>) =>
+          (trx ?? db2)
+            .updateTable('pages')
+            .set({ ...data, updatedAt: new Date() })
+            .where('id', '=', pageId)
+            .execute(),
+      };
+      const pageServiceB = {
+        create: async (
+          userId: string,
+          workspaceId: string,
+          dto: any,
+          trx: Kysely<any>,
+          kind: string,
+        ) => {
+          slugCounter += 1;
+          return trx
+            .insertInto('pages')
+            .values({
+              slugId: `collection-test-b-${slugCounter}`,
+              title: dto.title ?? '',
+              position: `b${slugCounter}`,
+              parentPageId: dto.parentPageId ?? null,
+              spaceId: dto.spaceId,
+              creatorId: userId,
+              workspaceId,
+              lastUpdatedById: userId,
+              kind,
+            })
+            .returningAll()
+            .executeTakeFirstOrThrow();
+        },
+        notifyCreated: jest.fn(),
+      };
+      serviceB = new CollectionService(
+        db2 as any,
+        new CollectionRepo(db2 as any),
+        pageRepoB as any,
+        { scheduleHistory: jest.fn() } as any,
+        {
+          filterAccessiblePageIdsWithPermissions: jest.fn(async (ids: string[]) =>
+            ids.map((id) => ({ id, canEdit: true, hasAnyRestriction: false })),
+          ),
+        } as any,
+        pageServiceB as any,
+        {
+          validateCanEdit: jest.fn().mockResolvedValue({ hasRestriction: false }),
+          validateCanViewWithPermissions: jest
+            .fn()
+            .mockResolvedValue({ canEdit: true, hasRestriction: false }),
+        } as any,
+        {
+          createForUser: jest.fn().mockResolvedValue({
+            can: () => true,
+            cannot: () => false,
+          }),
+        } as any,
+        { emitPageScopedEvent: jest.fn() } as any,
+        { getAppSecret: () => 'collections-test-secret' } as any,
+        { log: jest.fn(), logWithContext: jest.fn() } as any,
+      );
+    });
+
+    afterEach(() => {
+      while (restored.length > 0) restored.pop()!();
+    });
+
+    afterAll(async () => {
+      await db2.destroy();
+    });
+
+    const gateRepo = (repo: any, method: string) => {
+      const original = repo[method].bind(repo);
+      let reached: () => void = () => undefined;
+      let release: () => void = () => undefined;
+      const reachedPromise = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const releasePromise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let armed = true;
+      repo[method] = async (...args: any[]) => {
+        const row = await original(...args);
+        const withoutTrx = args[1] === undefined;
+        if (armed && withoutTrx) {
+          armed = false;
+          reached();
+          await releasePromise;
+        }
+        return row;
+      };
+      restored.push(() => {
+        repo[method] = original;
+        release();
+      });
+      return { reachedPromise, release };
+    };
+
+    it('blocks archiving a property referenced only by creationDefaults', async () => {
+      const { collection, property, view } = await makeCollection(
+        service,
+        'Defaults guard',
+      );
+      await service.updateView({
+        viewId: view.id,
+        expectedRevision: view.revision,
+        name: 'Table',
+        definition: viewDefinition(view, {
+          creationDefaults: { [property.id]: 'low' },
+        }),
+      } as any, owner);
+
+      await expect(
+        service.archiveProperty(
+          { propertyId: property.id, expectedRevision: property.revision },
+          owner,
+        ),
+      ).rejects.toMatchObject({
+        response: {
+          code: 'COLLECTION_PROPERTY_IN_USE',
+          propertyId: property.id,
+          dependentViews: [
+            { id: view.id, name: 'Table', revision: expect.any(Number) },
+          ],
+          references: [{ viewId: view.id, kind: 'creationDefault' }],
+        },
+      });
+
+      const rows = await service.query({ collectionId: collection.id }, owner);
+      expect(rows.rows).toEqual([]);
+    });
+
+    it('rejects a view update that references an archived property', async () => {
+      const { collection, property, view } = await makeCollection(
+        service,
+        'Archive first sequential',
+      );
+      await service.archiveProperty(
+        { propertyId: property.id, expectedRevision: property.revision },
+        owner,
+      );
+      await expect(
+        service.updateView({
+          viewId: view.id,
+          expectedRevision: view.revision,
+          name: 'Table',
+          definition: viewDefinition(view, {
+            visibleColumns: [{ kind: 'title' }, { kind: 'property', propertyId: property.id }],
+          }),
+        } as any, owner),
+      ).rejects.toThrow(/does not belong to this Collection/);
+
+      const rows = await service.query({ collectionId: collection.id }, owner);
+      expect(rows.rows).toEqual([]);
+    });
+
+    it('re-checks view dependencies under the collection lock when the view commits first', async () => {
+      const { collection, property, view } = await makeCollection(
+        service,
+        'Race view wins',
+      );
+      const { reachedPromise, release } = gateRepo(
+        (service as any).collections,
+        'findById',
+      );
+
+      const archivePromise = service.archiveProperty(
+        { propertyId: property.id, expectedRevision: property.revision },
+        owner,
+      );
+      await reachedPromise;
+
+      await serviceB.updateView({
+        viewId: view.id,
+        expectedRevision: view.revision,
+        name: 'Table',
+        definition: viewDefinition(view, {
+          visibleColumns: [
+            { kind: 'title' },
+            { kind: 'property', propertyId: property.id },
+          ],
+        }),
+      } as any, owner);
+
+      release();
+      await expect(archivePromise).rejects.toMatchObject({
+        response: {
+          code: 'COLLECTION_PROPERTY_IN_USE',
+          references: [{ viewId: view.id, kind: 'visibleColumn' }],
+        },
+      });
+
+      const rows = await serviceB.query({ collectionId: collection.id }, owner);
+      expect(rows.rows.map((row: any) => row.title)).toEqual([]);
+    });
+
+    it('re-checks property activity under the collection lock when the archive commits first', async () => {
+      const { collection, property, view } = await makeCollection(
+        serviceB,
+        'Race archive wins',
+      );
+      const { reachedPromise, release } = gateRepo(
+        (serviceB as any).collections,
+        'findView',
+      );
+
+      const viewPromise = serviceB.updateView({
+        viewId: view.id,
+        expectedRevision: view.revision,
+        name: 'Table',
+        definition: viewDefinition(view, {
+          visibleColumns: [
+            { kind: 'title' },
+            { kind: 'property', propertyId: property.id },
+          ],
+        }),
+      } as any, owner);
+      await reachedPromise;
+
+      await service.archiveProperty(
+        { propertyId: property.id, expectedRevision: property.revision },
+        owner,
+      );
+
+      release();
+      await expect(viewPromise).rejects.toThrow(
+        /does not belong to this Collection/,
+      );
+
+      const rows = await service.query({ collectionId: collection.id }, owner);
+      expect(rows.rows).toEqual([]);
+    });
+
+    it('accepts view saves without expectedSchemaRevision from pre-deploy clients', async () => {
+      const { collection, view } = await makeCollection(
+        service,
+        'Legacy client save',
+      );
+      const updated = await service.updateView(
+        {
+          viewId: view.id,
+          expectedRevision: view.revision,
+          name: 'Renamed',
+          definition: viewDefinition(view, {}),
+        } as any,
+        owner,
+      );
+      expect(Number(updated.revision)).toBe(view.revision + 1);
+      const rows = await service.query({ collectionId: collection.id }, owner);
+      expect(rows.viewId).toBe(view.id);
+    });
+
+    it('rejects view saves with a stale expectedSchemaRevision when supplied', async () => {
+      const { view } = await makeCollection(service, 'Schema CAS');
+      await expect(
+        service.updateView({
+          viewId: view.id,
+          expectedRevision: view.revision,
+          expectedSchemaRevision: 999,
+          name: 'Table',
+          definition: viewDefinition(view, {}),
+        } as any, owner),
+      ).rejects.toMatchObject({
+        response: { code: 'COLLECTION_SCHEMA_CONFLICT' },
+      });
+    });
+  });
 });
