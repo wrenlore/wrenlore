@@ -619,16 +619,38 @@ export function CollectionPage({ page }: { page: IPage }) {
           </Text>
           {collection.permissions.canEdit && (
             <>
-              <Button
-                variant="default"
-                leftSection={<IconTableColumn size={16} />}
-                onClick={() => {
-                  setEditingProperty(undefined);
-                  fieldActions.open();
-                }}
-              >
-                Property
-              </Button>
+              <Menu position="bottom-start" shadow="sm">
+                <Menu.Target>
+                  <Button
+                    variant="default"
+                    leftSection={<IconTableColumn size={16} />}
+                  >
+                    Property
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item
+                    onClick={() => {
+                      setEditingProperty(undefined);
+                      fieldActions.open();
+                    }}
+                  >
+                    Add property
+                  </Menu.Item>
+                  {collection.properties.length > 0 && <Menu.Divider />}
+                  {collection.properties.map((item) => (
+                    <Menu.Item
+                      key={item.id}
+                      onClick={() => {
+                        setEditingProperty(item);
+                        fieldActions.open();
+                      }}
+                    >
+                      Edit {item.name}
+                    </Menu.Item>
+                  ))}
+                </Menu.Dropdown>
+              </Menu>
               <Button
                 leftSection={<IconPlus size={16} />}
                 loading={createRecord.isPending}

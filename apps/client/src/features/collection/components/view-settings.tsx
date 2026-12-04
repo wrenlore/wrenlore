@@ -261,6 +261,9 @@ export function ViewSettings({
               (item) => item.id === propertyId,
             );
             const hidden = !visible.includes(`property:${propertyId}`);
+            const option = property?.options.find(
+              (item) => item.id === String(value),
+            );
             return (
               <Group key={propertyId} wrap="nowrap" align="center">
                 <Text size="sm" flex={1}>
@@ -268,7 +271,10 @@ export function ViewSettings({
                   {hidden ? " (hidden)" : ""}
                 </Text>
                 <Text size="sm" c="dimmed" lineClamp={1}>
-                  {value === null || value === "" ? "empty" : String(value)}
+                  {option?.name ??
+                    (value === null || value === ""
+                      ? "empty"
+                      : String(value))}
                 </Text>
                 <ActionIcon
                   variant="subtle"
