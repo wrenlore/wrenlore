@@ -60,6 +60,41 @@ The test creates and removes its own randomized schema. It refuses remote hosts
 and database names without the test suffix. CI runs both database and browser
 regressions in `group-access-regressions.yml`.
 
+## Authenticated Space-Access Gate
+
+The repository-level check alone does not establish that a group-only user can
+open a space through the application. `scripts/group-access-http.cjs` boots the
+compiled production server with its actual Fastify adapter, `/api` prefix,
+migrations, authentication guards, cookies, services, PostgreSQL, and Redis.
+It uses real synthetic-user logins and verifies `/api/users/me` returns each
+expected fixture UUID. It does not mock authorization or issue its own tokens.
+
+The test saves a group admin grant through `/api/spaces/members/add` and checks
+that it was persisted as a group grant. All four members have no direct grants.
+It asserts space-list visibility and HTTP 200/admin membership from
+`/api/spaces/info` using both the UUID and the overview slug. It also checks a
+new group member gains access immediately, removing a direct grant preserves
+inherited access, and removing group membership or the grant revokes access.
+Denied requests must return HTTP 404 with `Space permissions not found`.
+
+All 16 authenticated access checks also pass against the unpatched v0.1.11
+source. This rules out a blanket failure to enforce a correctly stored group
+grant in that reproduction. It does not establish why a specific browser's
+intended group assignment was not persisted or prove an incident resolved.
+
+Run with fresh disposable local Postgres/pgvector and Redis, after building the
+server and editor package. Never point either service at customer data:
+
+```bash
+WRENLORE_GROUP_TEST=disposable \
+DATABASE_URL=postgresql://postgres:disposable-test-only@127.0.0.1:5432/wrenlore_group_test \
+REDIS_URL=redis://127.0.0.1:6379 node scripts/group-access-http.cjs
+```
+
+Set `WRENLORE_GROUP_APP_ROOT` to a separate compiled checkout to check an older
+version. The runner requires an empty database for initial workspace setup;
+its fixtures remain in that disposable database after the server exits.
+
 ## Deployment
 
 Rebuild and deploy the frontend containing both changes. The defects are also
