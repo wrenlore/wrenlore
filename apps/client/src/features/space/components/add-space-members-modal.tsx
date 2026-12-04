@@ -19,6 +19,11 @@ export default function AddSpaceMembersModal({
   const [role, setRole] = useState<string>(SpaceRole.WRITER);
   const addSpaceMemberMutation = useAddSpaceMemberMutation();
 
+  const closeModal = () => {
+    close();
+    setMemberIds([]);
+  };
+
   const handleMultiSelectChange = (value: string[]) => {
     setMemberIds(value);
   };
@@ -28,6 +33,8 @@ export default function AddSpaceMembersModal({
   };
 
   const handleSubmit = async () => {
+    if (memberIds.length === 0 || addSpaceMemberMutation.isPending) return;
+
     // member can be a users or groups
     const userIds = memberIds
       .map((id) => (id.startsWith("user-") ? id.split("user-")[1] : null))
@@ -45,17 +52,17 @@ export default function AddSpaceMembersModal({
     };
 
     await addSpaceMemberMutation.mutateAsync(addSpaceMember);
-    close();
+    closeModal();
   };
 
   return (
     <>
       <Button onClick={open}>{t("Add space members")}</Button>
-      <Modal opened={opened} onClose={close} title={t("Add space members")}>
+      <Modal opened={opened} onClose={closeModal} title={t("Add space members")}>
         <Divider size="xs" mb="xs" />
 
         <Stack>
-          <MultiMemberSelect onChange={handleMultiSelectChange} />
+          <MultiMemberSelect value={memberIds} onChange={handleMultiSelectChange} />
           <SpaceMemberRole
             onSelect={handleRoleSelection}
             defaultRole={role}
@@ -64,7 +71,12 @@ export default function AddSpaceMembersModal({
         </Stack>
 
         <Group justify="flex-end" mt="md">
-          <Button onClick={handleSubmit} type="submit">
+          <Button
+            onClick={handleSubmit}
+            type="submit"
+            disabled={memberIds.length === 0}
+            loading={addSpaceMemberMutation.isPending}
+          >
             {t("Add")}
           </Button>
         </Group>
