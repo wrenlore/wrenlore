@@ -1,0 +1,83 @@
+name: Group access regressions
+
+on:
+  pull_request:
+    paths:
+      - "apps/client/src/features/search/**"
+      - "apps/client/src/features/space/**"
+      - "apps/client/src/features/editor/components/mention/**"
+      - "apps/client/src/features/editor/components/link/**"
+      - "apps/client/src/main.tsx"
+      - "apps/server/src/database/repos/space/**"
+      - "apps/server/src/database/repos/group/**"
+      - "apps/server/src/core/space/**"
+      - "apps/server/src/core/group/**"
+      - "apps/server/src/core/casl/**"
+      - "packages/editor-ext/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "apps/client/package.json"
+      - "apps/server/package.json"
+      - "scripts/group-access-*"
+      - "scripts/group-access-ui/**"
+      - ".github/workflows/group-access-regressions.yml"
+  push:
+    branches: [master]
+    paths:
+      - "apps/client/src/features/search/**"
+      - "apps/client/src/features/space/**"
+      - "apps/client/src/features/editor/components/mention/**"
+      - "apps/client/src/features/editor/components/link/**"
+      - "apps/client/src/main.tsx"
+      - "apps/server/src/database/repos/space/**"
+      - "apps/server/src/database/repos/group/**"
+      - "apps/server/src/core/space/**"
+      - "apps/server/src/core/group/**"
+      - "apps/server/src/core/casl/**"
+      - "packages/editor-ext/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "apps/client/package.json"
+      - "apps/server/package.json"
+      - "scripts/group-access-*"
+      - "scripts/group-access-ui/**"
+      - ".github/workflows/group-access-regressions.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  group-access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: disposable-test-only
+          POSTGRES_DB: wrenlore_group_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wrenlore_group_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @wrenlore/editor-ext build
+      - run: pnpm --filter ./apps/client exec tsc --noEmit
+      - run: pnpm exec tsx --tsconfig apps/server/tsconfig.json --test scripts/group-access-db.test.ts
+        env:
+          DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/wrenlore_group_test
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: node scripts/group-access-ui.cjs
+      - run: GROUP_UI_PROBE=links node scripts/group-access-ui.cjs
+      - run: GROUP_UI_QUERY=Operations node scripts/group-access-ui.cjs
+      - run: GROUP_UI_PROBE=links GROUP_UI_QUERY=Operations node scripts/group-access-ui.cjs
+      - run: GROUP_UI_CASE=stale node scripts/group-access-ui.cjs
