@@ -119,7 +119,7 @@ async function main() {
     );
     await waitForText(page, "0 records");
 
-    await page.getByRole("button", { name: "Property" }).click();
+    await page.getByRole("button", { name: "Property", exact: true }).click();
     await page.getByRole("menuitem", { name: "Add property" }).click();
     const fieldDialog = page.getByRole("dialog", { name: "Add property" });
     await fieldDialog.getByLabel("Name").fill("Estimate");
@@ -347,7 +347,7 @@ async function main() {
     // the edit dialog for hidden properties, the archive dialog must explain
     // the block, and view settings must clear the default (showing the
     // option name, not its UUID) without unhiding the property.
-    await page.getByRole("button", { name: "Property" }).click();
+    await page.getByRole("button", { name: "Property", exact: true }).click();
     await page.getByRole("menuitem", { name: "Add property" }).click();
     const priorityDialog = page.getByRole("dialog", { name: "Add property" });
     await priorityDialog.getByLabel("Name").fill("Priority");
@@ -359,7 +359,7 @@ async function main() {
     await priorityDialog.getByRole("button", { name: "Save" }).click();
     const priority = await responseData(await priorityResponsePromise);
 
-    await page.getByRole("button", { name: "Property" }).click();
+    await page.getByRole("button", { name: "Property", exact: true }).click();
     await page.getByRole("menuitem", { name: "Edit Priority" }).click();
     const optionDialog = page.getByRole("dialog", { name: "Edit Priority" });
     await optionDialog.getByLabel("New option").fill("High");
@@ -367,7 +367,10 @@ async function main() {
       response.url().endsWith("/api/collections/options/create"),
     );
     await optionDialog.getByRole("button", { name: "Add" }).click();
-    const highOption = await responseData(await optionResponsePromise);
+    const optionResponse = await optionResponsePromise;
+    assert.ok(optionResponse.ok());
+    const highOption = await responseData(optionResponse);
+    assert.ok(highOption.id, "creating High returned an option ID");
     await optionDialog.getByRole("button", { name: "Cancel" }).click();
     await optionDialog.waitFor({ state: "hidden" });
 
@@ -386,7 +389,10 @@ async function main() {
             name: defaultView.name,
             definition: {
               ...defaultView.definition,
-              creationDefaults: { [priority.id]: highOption.option.id },
+              creationDefaults: {
+                [priority.id]: highOption.id,
+                [estimate.id]: 1,
+              },
             },
           },
         })
@@ -411,7 +417,7 @@ async function main() {
       ),
     );
 
-    await page.getByRole("button", { name: "Property" }).click();
+    await page.getByRole("button", { name: "Property", exact: true }).click();
     await page.getByRole("menuitem", { name: "Edit Priority" }).click();
     const blockedDialog = page.getByRole("dialog", { name: "Edit Priority" });
     const blockedResponsePromise = page.waitForResponse((response) =>
@@ -421,11 +427,16 @@ async function main() {
       .getByRole("button", { name: "Archive property" })
       .click();
     const blockedResponse = await blockedResponsePromise;
-    assert.equal(blockedResponse.ok(), false);
+    assert.equal(blockedResponse.status(), 400);
+    assert.equal(
+      (await blockedResponse.json()).code,
+      "COLLECTION_PROPERTY_IN_USE",
+    );
     await blockedDialog
-      .getByText("Priority is used as a new-record default in", {
-        exact: false,
-      })
+      .getByText(
+        `Priority is used as a new-record default in ${defaultView.name}.`,
+        { exact: true },
+      )
       .waitFor();
     assert.equal(await blockedDialog.isVisible(), true);
 
@@ -447,7 +458,7 @@ async function main() {
     await clearDialog.getByRole("button", { name: "Save view" }).click();
     assert.equal((await clearResponsePromise).ok(), true);
 
-    await page.getByRole("button", { name: "Property" }).click();
+    await page.getByRole("button", { name: "Property", exact: true }).click();
     await page.getByRole("menuitem", { name: "Edit Priority" }).click();
     const archiveDialog = page.getByRole("dialog", { name: "Edit Priority" });
     const archiveResponsePromise = page.waitForResponse((response) =>
@@ -472,9 +483,9 @@ async function main() {
         data: { pageId: collection.page.id },
       }),
     );
-    assert.equal(
-      freshCollection.views[0].definition.creationDefaults?.[priority.id],
-      undefined,
+    assert.deepEqual(
+      freshCollection.views[0].definition.creationDefaults,
+      { [estimate.id]: 1 },
     );
     assert.ok(
       !freshCollection.properties.some(
@@ -619,7 +630,7 @@ async function main() {
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(serverErrors, []);
     console.log(
-      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, isolated header sort/context menu, focus-only clear controls, full-result summary, typed edit, keyboard cancel/commit, revision-safe record page, history, CSV preview/commit, 10k bounded scroll, narrow viewport, touch tap/scroll",
+      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, isolated header sort/context menu, focus-only clear controls, full-result summary, typed edit, keyboard cancel/commit, revision-safe record page, history, CSV preview/commit, hidden property archive and default preservation, 10k bounded scroll, narrow viewport, touch tap/scroll",
     );
   } finally {
     await sql?.end({ timeout: 5 });
