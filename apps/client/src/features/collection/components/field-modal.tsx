@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Group,
   Modal,
@@ -20,6 +21,11 @@ import {
   useCreateCollectionProperty,
   useUpdateCollectionProperty,
 } from "../queries/collection-query";
+import {
+  describePropertyReference,
+  parsePropertyInUseError,
+  type PropertyInUseError,
+} from "./property-in-use";
 
 const numberScales = [
   { value: "auto", label: "Auto" },
@@ -59,6 +65,7 @@ export function FieldModal({
   const [type, setType] = useState<CollectionPropertyType>("text");
   const [optionName, setOptionName] = useState("");
   const [numberScale, setNumberScale] = useState("auto");
+  const [inUse, setInUse] = useState<PropertyInUseError | null>(null);
   const createProperty = useCreateCollectionProperty(collection.id);
   const updateProperty = useUpdateCollectionProperty(collection.id);
   const archiveProperty = useArchiveCollectionProperty(collection.id);
@@ -68,6 +75,7 @@ export function FieldModal({
     setName(property?.name ?? "");
     setType(property?.type ?? "text");
     setOptionName("");
+    setInUse(null);
     setNumberScale(
       typeof property?.config.scale === "number"
         ? String(property.config.scale)
@@ -120,11 +128,17 @@ export function FieldModal({
 
   const archive = async () => {
     if (!property) return;
-    await archiveProperty.mutateAsync({
-      propertyId: property.id,
-      expectedRevision: property.revision,
-    });
-    onClose();
+    setInUse(null);
+    try {
+      await archiveProperty.mutateAsync({
+        propertyId: property.id,
+        expectedRevision: property.revision,
+      });
+      onClose();
+    } catch (error) {
+      const inUseError = parsePropertyInUseError(error, collection.views);
+      if (inUseError) setInUse(inUseError);
+    }
   };
 
   const pending =
@@ -141,6 +155,29 @@ export function FieldModal({
       centered
     >
       <Stack gap="md">
+        {inUse && property && (
+          <Alert color="yellow" title="Property still in use" radius="sm">
+            <Stack gap={4}>
+              {inUse.references.map((reference) => (
+                <Text key={`${reference.viewId}:${reference.kind}`} size="sm">
+                  {describePropertyReference(
+                    property.name,
+                    inUse.viewNames[reference.viewId] ?? "a view",
+                    reference.kind,
+                  )}
+                </Text>
+              ))}
+              {inUse.references.some(
+                (reference) => reference.kind === "creationDefault",
+              ) && (
+                <Text size="xs" c="dimmed">
+                  Open the view settings for that view and clear the
+                  new-record default, then try archiving again.
+                </Text>
+              )}
+            </Stack>
+          </Alert>
+        )}
         <TextInput
           label="Name"
           value={name}

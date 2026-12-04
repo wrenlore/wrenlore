@@ -59,6 +59,9 @@ export function ViewSettings({
   const [visible, setVisible] = useState<string[]>([]);
   const [filters, setFilters] = useState<CollectionFilter[]>([]);
   const [group, setGroup] = useState<string | null>(null);
+  const [defaults, setDefaults] = useState<
+    Record<string, string | number | null>
+  >({});
   const mutation = useUpdateCollectionView(collection.id);
 
   const fields = useMemo(
@@ -85,6 +88,7 @@ export function ViewSettings({
     setVisible(view.definition.visibleColumns.map(fieldKey));
     setFilters(view.definition.filters);
     setGroup(view.definition.group ? fieldKey(view.definition.group) : null);
+    setDefaults(view.definition.creationDefaults ?? {});
   }, [view, opened]);
 
   const save = async () => {
@@ -107,6 +111,7 @@ export function ViewSettings({
           ]),
         ),
         filters,
+        creationDefaults: defaults,
         ...(group
           ? {
               group: parseField(group) as {
@@ -242,6 +247,59 @@ export function ViewSettings({
           searchable
           onChange={setGroup}
         />
+        <Stack gap="xs">
+          <Text size="sm" fw={500}>
+            New-record defaults
+          </Text>
+          {Object.keys(defaults).length === 0 && (
+            <Text size="sm" c="dimmed">
+              No defaults. New records start with empty values.
+            </Text>
+          )}
+          {Object.entries(defaults).map(([propertyId, value]) => {
+            const property = collection.properties.find(
+              (item) => item.id === propertyId,
+            );
+            const hidden = !visible.includes(`property:${propertyId}`);
+            const option = property?.options.find(
+              (item) => item.id === String(value),
+            );
+            return (
+              <Group key={propertyId} wrap="nowrap" align="center">
+                <Text size="sm" flex={1}>
+                  {property?.name ?? "Unknown property"}
+                  {hidden ? " (hidden)" : ""}
+                </Text>
+                <Text size="sm" c="dimmed" lineClamp={1}>
+                  {option?.name ??
+                    (value === null || value === ""
+                      ? "empty"
+                      : String(value))}
+                </Text>
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  aria-label={`Clear default for ${property?.name ?? propertyId}`}
+                  onClick={() =>
+                    setDefaults((current) => {
+                      const next = { ...current };
+                      delete next[propertyId];
+                      return next;
+                    })
+                  }
+                >
+                  <IconTrash size={16} />
+                </ActionIcon>
+              </Group>
+            );
+          })}
+          {Object.keys(defaults).length > 0 && (
+            <Text size="xs" c="dimmed">
+              Defaults apply to new records even when the property is hidden.
+              Clear one to stop referencing that property.
+            </Text>
+          )}
+        </Stack>
         <Group justify="end">
           <Button variant="default" onClick={onClose}>
             Cancel

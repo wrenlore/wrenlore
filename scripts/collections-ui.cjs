@@ -119,7 +119,8 @@ async function main() {
     );
     await waitForText(page, "0 records");
 
-    await page.getByRole("button", { name: "Property" }).click();
+    await page.getByRole("button", { name: "Property", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Add property" }).click();
     const fieldDialog = page.getByRole("dialog", { name: "Add property" });
     await fieldDialog.getByLabel("Name").fill("Estimate");
     await fieldDialog.getByLabel("Type").click();
@@ -341,6 +342,158 @@ async function main() {
     const summaryBar = page.getByLabel("Column summaries");
     await summaryBar.getByRole("button", { name: /Sum.*49[.,]75/ }).waitFor();
 
+    // Acceptance: a hidden property used only as a new-record default can be
+    // archived entirely through the UI. The toolbar Property menu must reach
+    // the edit dialog for hidden properties, the archive dialog must explain
+    // the block, and view settings must clear the default (showing the
+    // option name, not its UUID) without unhiding the property.
+    await page.getByRole("button", { name: "Property", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Add property" }).click();
+    const priorityDialog = page.getByRole("dialog", { name: "Add property" });
+    await priorityDialog.getByLabel("Name").fill("Priority");
+    await priorityDialog.getByLabel("Type").click();
+    await page.getByRole("option", { name: "Select", exact: true }).click();
+    const priorityResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/properties/create"),
+    );
+    await priorityDialog.getByRole("button", { name: "Save" }).click();
+    const priority = await responseData(await priorityResponsePromise);
+
+    await page.getByRole("button", { name: "Property", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Edit Priority" }).click();
+    const optionDialog = page.getByRole("dialog", { name: "Edit Priority" });
+    await optionDialog.getByLabel("New option").fill("High");
+    const optionResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/options/create"),
+    );
+    await optionDialog.getByRole("button", { name: "Add" }).click();
+    const optionResponse = await optionResponsePromise;
+    assert.ok(optionResponse.ok());
+    const highOption = await responseData(optionResponse);
+    assert.ok(highOption.id, "creating High returned an option ID");
+    await optionDialog.getByRole("button", { name: "Cancel" }).click();
+    await optionDialog.waitFor({ state: "hidden" });
+
+    let freshCollection = await responseData(
+      await context.request.post(`${baseUrl}/api/collections/info-by-page`, {
+        data: { pageId: collection.page.id },
+      }),
+    );
+    const defaultView = freshCollection.views[0];
+    assert.equal(
+      (
+        await context.request.post(`${baseUrl}/api/collections/views/update`, {
+          data: {
+            viewId: defaultView.id,
+            expectedRevision: defaultView.revision,
+            name: defaultView.name,
+            definition: {
+              ...defaultView.definition,
+              creationDefaults: {
+                [priority.id]: highOption.id,
+                [estimate.id]: 1,
+              },
+            },
+          },
+        })
+      ).ok(),
+      true,
+    );
+    await page.reload();
+    await page.getByRole("grid").waitFor();
+
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const hideDialog = page.getByRole("dialog", { name: "Table view" });
+    await hideDialog.getByLabel("Columns").click();
+    await page.getByRole("option", { name: "Priority", exact: true }).click();
+    const hideResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/views/update"),
+    );
+    await hideDialog.getByRole("button", { name: "Save view" }).click();
+    assert.equal((await hideResponsePromise).ok(), true);
+    await page.waitForFunction(() =>
+      ![...document.querySelectorAll('[role="columnheader"]')].some(
+        (header) => header.textContent?.includes("Priority"),
+      ),
+    );
+
+    await page.getByRole("button", { name: "Property", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Edit Priority" }).click();
+    const blockedDialog = page.getByRole("dialog", { name: "Edit Priority" });
+    const blockedResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/properties/archive"),
+    );
+    await blockedDialog
+      .getByRole("button", { name: "Archive property" })
+      .click();
+    const blockedResponse = await blockedResponsePromise;
+    assert.equal(blockedResponse.status(), 400);
+    assert.equal(
+      (await blockedResponse.json()).code,
+      "COLLECTION_PROPERTY_IN_USE",
+    );
+    await blockedDialog
+      .getByText(
+        `Priority is used as a new-record default in ${defaultView.name}.`,
+        { exact: true },
+      )
+      .waitFor();
+    assert.equal(await blockedDialog.isVisible(), true);
+
+    await blockedDialog.getByRole("button", { name: "Cancel" }).click();
+    await blockedDialog.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const clearDialog = page.getByRole("dialog", { name: "Table view" });
+    await clearDialog
+      .getByText("New-record defaults", { exact: true })
+      .waitFor();
+    await clearDialog
+      .getByText("Priority (hidden)", { exact: true })
+      .waitFor();
+    await clearDialog.getByText("High", { exact: true }).waitFor();
+    const clearResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/views/update"),
+    );
+    await clearDialog.getByLabel("Clear default for Priority").click();
+    await clearDialog.getByRole("button", { name: "Save view" }).click();
+    assert.equal((await clearResponsePromise).ok(), true);
+
+    await page.getByRole("button", { name: "Property", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Edit Priority" }).click();
+    const archiveDialog = page.getByRole("dialog", { name: "Edit Priority" });
+    const archiveResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/collections/properties/archive"),
+    );
+    await archiveDialog
+      .getByRole("button", { name: "Archive property" })
+      .click();
+    assert.equal((await archiveResponsePromise).ok(), true);
+    await archiveDialog.waitFor({ state: "hidden" });
+    await page.getByRole("grid").waitFor();
+    assert.equal(
+      await page
+        .getByRole("columnheader")
+        .filter({ hasText: "Priority" })
+        .count(),
+      0,
+    );
+
+    freshCollection = await responseData(
+      await context.request.post(`${baseUrl}/api/collections/info-by-page`, {
+        data: { pageId: collection.page.id },
+      }),
+    );
+    assert.deepEqual(
+      freshCollection.views[0].definition.creationDefaults,
+      { [estimate.id]: 1 },
+    );
+    assert.ok(
+      !freshCollection.properties.some(
+        (item) => item.id === priority.id,
+      ),
+      "archived hidden property leaves the active property list",
+    );
+
     sql = postgres(databaseUrl, { max: 1 });
     await sql`
       with inserted as (
@@ -477,7 +630,7 @@ async function main() {
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(serverErrors, []);
     console.log(
-      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, isolated header sort/context menu, focus-only clear controls, full-result summary, typed edit, keyboard cancel/commit, revision-safe record page, history, CSV preview/commit, 10k bounded scroll, narrow viewport, touch tap/scroll",
+      "PASS: setup, feature gate, auto-visible property, drag resize/reorder, isolated header sort/context menu, focus-only clear controls, full-result summary, typed edit, keyboard cancel/commit, revision-safe record page, history, CSV preview/commit, hidden property archive and default preservation, 10k bounded scroll, narrow viewport, touch tap/scroll",
     );
   } finally {
     await sql?.end({ timeout: 5 });
