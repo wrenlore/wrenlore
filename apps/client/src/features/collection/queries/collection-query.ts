@@ -32,10 +32,19 @@ import type {
   SetCollectionValueInput,
 } from "../types/collection.types";
 
-const conflictMessage = (error: unknown) =>
-  (error as { response?: { status?: number } })?.response?.status === 409
+const conflictMessage = (error: unknown) => {
+  const response = (
+    error as {
+      response?: { status?: number; data?: { code?: string } };
+    }
+  )?.response;
+  if (response?.data?.code === "COLLECTION_PROPERTY_IN_USE") {
+    return "This property is still used by a view. See the dialog for details.";
+  }
+  return response?.status === 409
     ? "This Collection changed elsewhere. The latest values have been loaded."
     : "The Collection could not be updated.";
+};
 
 function useCollectionWriteInvalidation(collectionId?: string) {
   const client = useQueryClient();
