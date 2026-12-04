@@ -22,7 +22,12 @@ export class CollectionRepo {
       .selectFrom('collections')
       .selectAll()
       .where('id', '=', collectionId);
-    if (withLock && trx) query = query.forUpdate();
+    // FOR NO KEY UPDATE serializes schema writers against each other while
+    // remaining compatible with the FOR KEY SHARE lock PostgreSQL takes on
+    // the collections row when a cell write inserts into collection_values.
+    // FOR UPDATE here would cycle against the property lock held by the
+    // same value write (deadlock 40P01).
+    if (withLock && trx) query = query.forNoKeyUpdate();
     return query.executeTakeFirst();
   }
 
@@ -73,8 +78,12 @@ export class CollectionRepo {
       .executeTakeFirst();
   }
 
-  listProperties(collectionId: string, includeArchived = false) {
-    let query = this.db
+  listProperties(
+    collectionId: string,
+    includeArchived = false,
+    trx?: KyselyTransaction,
+  ) {
+    let query = dbOrTx(this.db, trx)
       .selectFrom('collectionProperties')
       .selectAll()
       .where('collectionId', '=', collectionId)
@@ -133,8 +142,12 @@ export class CollectionRepo {
       .executeTakeFirstOrThrow();
   }
 
-  listViews(collectionId: string, includeArchived = false) {
-    let query = this.db
+  listViews(
+    collectionId: string,
+    includeArchived = false,
+    trx?: KyselyTransaction,
+  ) {
+    let query = dbOrTx(this.db, trx)
       .selectFrom('collectionViews')
       .selectAll()
       .where('collectionId', '=', collectionId)

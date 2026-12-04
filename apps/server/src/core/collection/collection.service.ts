@@ -876,6 +876,14 @@ export class CollectionService {
     }
 
     const result = await executeTx(this.db, async (trx) => {
+      const collection = await this.collections.findById(
+        property.collectionId,
+        trx,
+        true,
+      );
+      if (!collection || collection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
       const current = await this.collections.findProperty(
         dto.propertyId,
         trx,
@@ -891,12 +899,6 @@ export class CollectionService {
           dto,
         );
       }
-      const collection = await this.collections.findById(
-        current.collectionId,
-        trx,
-        true,
-      );
-      if (!collection) throw new NotFoundException('Collection not found');
       const updated = await trx
         .updateTable('collectionProperties')
         .set({
@@ -961,24 +963,17 @@ export class CollectionService {
       throw new NotFoundException('Property not found');
     }
     const context = await this.loadContext(property.collectionId, user, true);
-    const views = await this.collections.listViews(property.collectionId);
-    const dependentViews = views.filter((view) =>
-      this.viewReferencesProperty(view, property.id),
-    );
-    if (dependentViews.length > 0) {
-      throw new BadRequestException({
-        code: 'COLLECTION_PROPERTY_IN_USE',
-        propertyId: property.id,
-        dependentViews: dependentViews.map((view) => ({
-          id: view.id,
-          name: view.name,
-          revision: Number(view.revision),
-        })),
-      });
-    }
 
     const now = new Date();
     const result = await executeTx(this.db, async (trx) => {
+      const collection = await this.collections.findById(
+        property.collectionId,
+        trx,
+        true,
+      );
+      if (!collection || collection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
       const current = await this.collections.findProperty(
         property.id,
         trx,
@@ -993,6 +988,34 @@ export class CollectionService {
           current,
           dto,
         );
+      }
+      const views = await this.collections.listViews(collection.id, false, trx);
+      const dependentViews: Array<{
+        id: string;
+        name: string;
+        revision: number;
+      }> = [];
+      const references: Array<{ viewId: string; kind: string }> = [];
+      for (const view of views) {
+        const kinds = this.viewPropertyReferenceKinds(view, current.id);
+        if (kinds.length > 0) {
+          dependentViews.push({
+            id: view.id,
+            name: view.name,
+            revision: Number(view.revision),
+          });
+          for (const kind of kinds) {
+            references.push({ viewId: view.id, kind });
+          }
+        }
+      }
+      if (dependentViews.length > 0) {
+        throw new BadRequestException({
+          code: 'COLLECTION_PROPERTY_IN_USE',
+          propertyId: current.id,
+          dependentViews,
+          references,
+        });
       }
       const updated = await trx
         .updateTable('collectionProperties')
@@ -1064,6 +1087,14 @@ export class CollectionService {
     }
     const context = await this.loadContext(property.collectionId, user, true);
     const result = await executeTx(this.db, async (trx) => {
+      const lockedCollection = await this.collections.findById(
+        property.collectionId,
+        trx,
+        true,
+      );
+      if (!lockedCollection || lockedCollection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
       const current = await this.collections.findProperty(
         property.id,
         trx,
@@ -1170,6 +1201,22 @@ export class CollectionService {
     }
 
     const result = await executeTx(this.db, async (trx) => {
+      const lockedCollection = await this.collections.findById(
+        property.collectionId,
+        trx,
+        true,
+      );
+      if (!lockedCollection || lockedCollection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
+      const lockedProperty = await this.collections.findProperty(
+        property.id,
+        trx,
+        true,
+      );
+      if (!lockedProperty || lockedProperty.archivedAt) {
+        throw new NotFoundException('Property not found');
+      }
       const current = await this.collections.findOption(option.id, trx, true);
       if (!current || current.archivedAt)
         throw new NotFoundException('Option not found');
@@ -1250,6 +1297,22 @@ export class CollectionService {
     const context = await this.loadContext(property.collectionId, user, true);
     const now = new Date();
     const result = await executeTx(this.db, async (trx) => {
+      const lockedCollection = await this.collections.findById(
+        property.collectionId,
+        trx,
+        true,
+      );
+      if (!lockedCollection || lockedCollection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
+      const lockedProperty = await this.collections.findProperty(
+        property.id,
+        trx,
+        true,
+      );
+      if (!lockedProperty || lockedProperty.archivedAt) {
+        throw new NotFoundException('Property not found');
+      }
       const current = await this.collections.findOption(option.id, trx, true);
       if (!current || current.archivedAt)
         throw new NotFoundException('Option not found');
@@ -1447,29 +1510,45 @@ export class CollectionService {
       user,
       true,
     );
-    const properties = await this.collections.listProperties(
-      currentView.collectionId,
-    );
-    const propertyMap = new Map(
-      properties.map((property) => [
-        property.id,
-        property.type as CollectionPropertyType,
-      ]),
-    );
-    let definition: CollectionViewDefinitionV1;
-    try {
-      definition = parseCollectionViewDefinition(dto.definition, propertyMap);
-    } catch (error) {
-      throw new BadRequestException((error as Error).message);
-    }
 
     const updated = await executeTx(this.db, async (trx) => {
+      const collection = await this.collections.findById(
+        currentView.collectionId,
+        trx,
+        true,
+      );
+      if (!collection || collection.archivedAt) {
+        throw new NotFoundException('Collection not found');
+      }
+      if (
+        dto.expectedSchemaRevision !== undefined &&
+        Number(collection.schemaRevision) !== dto.expectedSchemaRevision
+      ) {
+        throw this.schemaConflict(collection, dto.expectedSchemaRevision);
+      }
       const view = await this.collections.findView(dto.viewId, trx, true);
       if (!view || view.archivedAt) {
         throw new NotFoundException('Collection view not found');
       }
       if (Number(view.revision) !== dto.expectedRevision) {
         throw this.revisionConflict('COLLECTION_VIEW_CONFLICT', view, dto);
+      }
+      const properties = await this.collections.listProperties(
+        collection.id,
+        false,
+        trx,
+      );
+      const propertyMap = new Map(
+        properties.map((property) => [
+          property.id,
+          property.type as CollectionPropertyType,
+        ]),
+      );
+      let definition: CollectionViewDefinitionV1;
+      try {
+        definition = parseCollectionViewDefinition(dto.definition, propertyMap);
+      } catch (error) {
+        throw new BadRequestException((error as Error).message);
       }
       const creationDefaults = Object.entries(
         definition.creationDefaults ?? {},
@@ -3929,18 +4008,36 @@ export class CollectionService {
     };
   }
 
-  private viewReferencesProperty(view: CollectionView, propertyId: string) {
+  private viewPropertyReferenceKinds(
+    view: CollectionView,
+    propertyId: string,
+  ): string[] {
     const definition = this.definitionFromView(view);
-    return [
-      ...definition.visibleColumns,
-      ...definition.filters.map((filter) => filter.field),
-      ...definition.sorts.map((sort) => sort.field),
-      ...definition.summaries.map((summary) => summary.field),
-      ...(definition.group ? [definition.group] : []),
-    ].some(
-      (reference) =>
-        reference.kind === 'property' && reference.propertyId === propertyId,
-    );
+    const isReference = (reference: FieldReference) =>
+      reference.kind === 'property' && reference.propertyId === propertyId;
+    const kinds: string[] = [];
+    if (definition.visibleColumns.some(isReference)) {
+      kinds.push('visibleColumn');
+    }
+    if (definition.filters.some((filter) => isReference(filter.field))) {
+      kinds.push('filter');
+    }
+    if (definition.sorts.some((sort) => isReference(sort.field))) {
+      kinds.push('sort');
+    }
+    if (definition.summaries.some((summary) => isReference(summary.field))) {
+      kinds.push('summary');
+    }
+    if (definition.group && isReference(definition.group)) {
+      kinds.push('group');
+    }
+    if (
+      definition.creationDefaults &&
+      Object.prototype.hasOwnProperty.call(definition.creationDefaults, propertyId)
+    ) {
+      kinds.push('creationDefault');
+    }
+    return kinds;
   }
 
   private async emitInvalidation(

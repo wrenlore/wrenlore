@@ -283,6 +283,12 @@ export class UpdateCollectionViewDto {
   @Type(() => Number)
   expectedRevision: number;
 
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  expectedSchemaRevision?: number;
+
   @IsString()
   @MaxLength(255)
   name: string;
