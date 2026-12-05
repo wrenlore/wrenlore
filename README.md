@@ -5,11 +5,11 @@
 [![GitHub release](https://img.shields.io/github/v/release/wrenlore/wrenlore)](https://github.com/wrenlore/wrenlore/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1d3b32)](LICENSE)
 
-**Self-hosted knowledge infrastructure for humans and AI agents.**
+**WrenLore is an open-source, self-hosted team wiki for people and AI agents.**
 
-WrenLore is a collaborative wiki for teams that want clean human editing, private deployment and useful AI access without giving an agent a shared administrator account.
+Keep runbooks, decisions and project notes in one place. Your team edits pages in the browser. An AI assistant can find a runbook and update it through MCP, within the permissions you grant. Page history shows who made the change and which agent they used.
 
-[Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
+[Try the live wiki](https://demo.wrenlore.com/) · [Install with Docker](#quick-start) · [Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
 
 ![WrenLore knowledge workspace showing people, documents and systems connected to permission-aware search, versioned editing and scoped MCP access](docs/assets/screenshots/wrenlore-showcase-overview.jpg)
 
