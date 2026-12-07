@@ -5,11 +5,13 @@
 [![GitHub release](https://img.shields.io/github/v/release/wrenlore/wrenlore)](https://github.com/wrenlore/wrenlore/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1d3b32)](LICENSE)
 
-**WrenLore is an open-source, self-hosted team wiki for people and AI agents.**
+Ever dug through SharePoint for `how-to-fix-v76-final-final.doc`, only to find out someone emailed a newer version yesterday? Give your AI assistant the update and ask it to put it on the team’s WrenLore page, so next time you need the fix, you know exactly where to look.
 
-Keep runbooks, decisions and project notes in one place. Your team edits pages in the browser. An AI assistant can find a runbook and update it through MCP, within the permissions you grant. Page history shows who made the change and which agent they used.
+[**Try it: open the demo and change a page.**](https://demo.wrenlore.com/) Then open its history to see exactly what changed.
 
-[Try the live wiki](https://demo.wrenlore.com/) · [Install with Docker](#quick-start) · [Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
+WrenLore is open source. People edit in the browser. Assistants connect through native MCP, with the permissions you grant. Page history shows who changed what and which assistant they used.
+
+[Install with Docker](#quick-start) · [Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
 
 ![WrenLore knowledge workspace showing people, documents and systems connected to permission-aware search, versioned editing and scoped MCP access](docs/assets/screenshots/wrenlore-showcase-overview.jpg)
 
