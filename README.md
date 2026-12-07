@@ -5,7 +5,7 @@
 [![GitHub release](https://img.shields.io/github/v/release/wrenlore/wrenlore)](https://github.com/wrenlore/wrenlore/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1d3b32)](LICENSE)
 
-You wrote the answer last week, so why is everyone still asking you? Put it in WrenLore, a wiki on your own server where your teammates and their AI assistants can find it without you.
+Ever dug through SharePoint for `how-to-fix-v76-final-final.doc`, only to find out someone emailed a newer version yesterday? Give your AI assistant the update and ask it to put it on the team’s WrenLore page, so next time you need the fix, you know exactly where to look.
 
 [**Try it: open the demo and change a page.**](https://demo.wrenlore.com/) Then open its history to see exactly what changed.
 
