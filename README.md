@@ -5,9 +5,9 @@
 [![GitHub release](https://img.shields.io/github/v/release/wrenlore/wrenlore)](https://github.com/wrenlore/wrenlore/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1d3b32)](LICENSE)
 
-**WrenLore is an open-source, self-hosted team wiki for people and AI agents.**
+When a runbook changes, the old instructions still turn up in chat threads, shared documents and AI answers. WrenLore gives your team one wiki on your own server where people and AI assistants can find and update the same page.
 
-Keep runbooks, decisions and project notes in one place. Your team edits pages in the browser. An AI assistant can find a runbook and update it through MCP, within the permissions you grant. Page history shows who made the change and which agent they used.
+WrenLore is open source. People edit in the browser. Assistants connect through native MCP, with the permissions you grant. Page history shows who changed what and which assistant they used.
 
 [Try the live wiki](https://demo.wrenlore.com/) · [Install with Docker](#quick-start) · [Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
 
