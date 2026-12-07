@@ -5,11 +5,13 @@
 [![GitHub release](https://img.shields.io/github/v/release/wrenlore/wrenlore)](https://github.com/wrenlore/wrenlore/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1d3b32)](LICENSE)
 
-Nobody knows which instructions to trust when the email says one thing and the shared document says another. WrenLore gives your team one place to update those instructions so the next person can find the current version without asking around.
+You wrote the answer last week, so why is everyone still asking you? Put it in WrenLore, a wiki on your own server where your teammates and their AI assistants can find it without you.
+
+[**Try it: open the demo and change a page.**](https://demo.wrenlore.com/) Then open its history to see exactly what changed.
 
 WrenLore is open source. People edit in the browser. Assistants connect through native MCP, with the permissions you grant. Page history shows who changed what and which assistant they used.
 
-[Try the live wiki](https://demo.wrenlore.com/) · [Install with Docker](#quick-start) · [Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
+[Install with Docker](#quick-start) · [Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
 
 ![WrenLore knowledge workspace showing people, documents and systems connected to permission-aware search, versioned editing and scoped MCP access](docs/assets/screenshots/wrenlore-showcase-overview.jpg)
 
