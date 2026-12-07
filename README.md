@@ -5,7 +5,7 @@
 [![GitHub release](https://img.shields.io/github/v/release/wrenlore/wrenlore)](https://github.com/wrenlore/wrenlore/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1d3b32)](LICENSE)
 
-When a runbook changes, the old instructions still turn up in chat threads, shared documents and AI answers. WrenLore gives your team one wiki on your own server where people and AI assistants can find and update the same page.
+Nobody knows which instructions to trust when the email says one thing and the shared document says another. WrenLore gives your team one place to update those instructions so the next person can find the current version without asking around.
 
 WrenLore is open source. People edit in the browser. Assistants connect through native MCP, with the permissions you grant. Page history shows who changed what and which assistant they used.
 
