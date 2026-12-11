@@ -1,4 +1,4 @@
-# WrenLore
+# WrenLore: the wiki for the age of AI agents
 
 [![MCP regressions](https://github.com/wrenlore/wrenlore/actions/workflows/mcp-regressions.yml/badge.svg)](https://github.com/wrenlore/wrenlore/actions/workflows/mcp-regressions.yml)
 [![Editor regressions](https://github.com/wrenlore/wrenlore/actions/workflows/editor-regressions.yml/badge.svg)](https://github.com/wrenlore/wrenlore/actions/workflows/editor-regressions.yml)
@@ -9,7 +9,7 @@ Ever dug through SharePoint for `how-to-fix-v76-final-final.doc`, only to find o
 
 [**Try it: open the demo and change a page.**](https://demo.wrenlore.com/) Then open its history to see exactly what changed.
 
-WrenLore is open source. People edit in the browser. Assistants connect through native MCP, with the permissions you grant. Page history shows who changed what and which assistant they used.
+Your team and its AI agents read and update the same pages. WrenLore is open source and self-hosted. People edit in the browser; assistants connect through native MCP, whether you use a hosted model or run one locally. You choose which spaces each assistant can access. Page history shows who changed what and which assistant they used.
 
 [Install with Docker](#quick-start) · [Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
 
