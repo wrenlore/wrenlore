@@ -4,6 +4,15 @@ WrenLore exposes a Streamable HTTP MCP server at `/mcp`. Agents act on behalf of
 an existing user: for example, **Leo, via Francis**. The user identity and agent
 label come from the authenticated token. Tool arguments cannot override them.
 
+## Choose your endpoint
+
+The [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) lists two independent connections. Choose one and use a token issued by that host.
+
+- **Your wiki:** Replace `{wrenlore_host}` in `https://{wrenlore_host}/mcp` with the hostname of your installation. Use the setup steps below to create your own token.
+- **[Demo workspace](https://wrenlore.com/demo/):** The read-only endpoint is `https://demo.wrenlore.com/mcp`. It requires a demo-issued bearer token. The shared browser login does not authenticate MCP calls. Never send your private wiki token to the demo.
+
+For availability checks, use a real hostname. A request without credentials receives HTTP 401. To check MCP functionality with a valid token, initialise the client, list tools and call `get_context`. Check the returned workspace and access level before reading any pages.
+
 ## Enable and connect
 
 1. A workspace administrator enables **Settings → AI settings → MCP agent connections**.

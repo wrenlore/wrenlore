@@ -8,7 +8,7 @@
     "source": "github"
   },
   "websiteUrl": "https://wrenlore.com/",
-  "version": "0.2.0",
+  "version": "0.2.1-registry.1",
   "remotes": [
     {
       "type": "streamable-http",
@@ -23,6 +23,18 @@
         {
           "name": "Authorization",
           "description": "Bearer token created under Account > Agent connections, including the Bearer prefix",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    },
+    {
+      "type": "streamable-http",
+      "url": "https://demo.wrenlore.com/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Read-only demo. Use only a token issued for demo.wrenlore.com, including the Bearer prefix. Never use your own instance token here.",
           "isRequired": true,
           "isSecret": true
         }
