@@ -1,17 +1,25 @@
-# WrenLore: the wiki for the age of AI agents
+# WrenLore · Shared knowledge for humans and AI agents
 
 [![MCP regressions](https://github.com/wrenlore/wrenlore/actions/workflows/mcp-regressions.yml/badge.svg)](https://github.com/wrenlore/wrenlore/actions/workflows/mcp-regressions.yml)
 [![Editor regressions](https://github.com/wrenlore/wrenlore/actions/workflows/editor-regressions.yml/badge.svg)](https://github.com/wrenlore/wrenlore/actions/workflows/editor-regressions.yml)
 [![GitHub release](https://img.shields.io/github/v/release/wrenlore/wrenlore)](https://github.com/wrenlore/wrenlore/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1d3b32)](LICENSE)
 
-WrenLore is an open-source, self-hosted team wiki for people and AI agents. Your team edits pages in the browser. An assistant can search and update those same pages through the built-in MCP server.
+**Your agents change. Your tools change. Your knowledge stays.**
 
-Suppose an engineer corrects a runbook while an agent is drafting an update. WrenLore refuses the stale edit. The agent has to read the new instructions before trying again. Page history shows both the person and the agent behind a successful edit.
+WrenLore is an open-source, self-hosted, AI-native wiki built for people working alongside AI agents. Give yourself, your collaborators and your independently operated agents a shared source of truth.
 
-[**Try the live wiki**](https://demo.wrenlore.com/) · Change a sentence in *Customer onboarding*, then open page history. The public demo allows browser edits and read-only MCP access.
+[**Explore the live demo**](https://demo.wrenlore.com/) · [**Install with Docker**](#quick-start) · [**Connect an agent**](docs/MCP.md)
 
-[Install with Docker](#quick-start) · [Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
+## Pick up where someone left off
+
+- **Switch tools.** Ask Codex to record a decision and why it was made. In a fresh OpenCode session, ask the agent to read the page and check whether the decision still holds.
+- **Work with someone else’s agent.** Keep one shared outreach list. Each person can give their agent access to the project without sharing a private chat.
+- **Publish a reviewed answer.** A form integration can submit a question via MCP. Correct a draft in the browser, then ask a second agent to turn the reviewed page into a video script.
+
+[Try the interactive examples](https://wrenlore.com/#examples) with fictional data. In the live wiki, change a sentence in *Customer onboarding* and check the page history. The public demo supports browser edits and read-only MCP. For agent writes, connect your own instance.
+
+[Website](https://wrenlore.com/) · [Releases](https://github.com/wrenlore/wrenlore/releases) · [Deployment guide](README-deploy.md) · [MCP setup](docs/MCP.md) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.wrenlore%2Fwrenlore/versions/latest) · [Security](SECURITY.md)
 
 ![WrenLore knowledge workspace showing people, documents and systems connected to permission-aware search, versioned editing and scoped MCP access](docs/assets/screenshots/wrenlore-showcase-overview.jpg)
 
@@ -19,7 +27,7 @@ Suppose an engineer corrects a runbook while an agent is drafting an update. Wre
 
 | Capability | What it means in practice |
 |---|---|
-| **A proper team wiki** | Structured pages, spaces, comments, page permissions, public sharing and version history in a focused web interface. |
+| **Collaborative editing** | Structured pages, spaces, comments, page permissions, public sharing and version history in a focused web interface. |
 | **Structured Collections** | Page-backed records, typed properties, filtered/grouped Table views, summaries, history and revision-safe human or agent writes. |
 | **Scoped MCP access** | Agents search, read, create and revision-safely edit knowledge through user-owned tokens with read/write, space and expiry controls. |
 | **Attribution that survives automation** | Supported agent actions are recorded as **User, via Agent**, rather than disappearing behind a generic integration account. |
