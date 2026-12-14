@@ -34,6 +34,7 @@ describe('SearchService', () => {
       {} as any,
       spaceMemberRepo as any,
       pagePermissionRepo as any,
+      {} as any,
     );
 
     await service.searchPage(

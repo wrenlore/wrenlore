@@ -166,10 +166,9 @@ export default function SpaceMembersList({
                           {member?.name}
                         </AutoTooltipText>
                         <Text fz="xs" c="dimmed">
-                          {member.type == "user" && member?.email}
-
-                          {member.type == "group" &&
-                            `${t("Group")} - ${formatMemberCount(member?.memberCount, t)}`}
+                          {member.type === "user"
+                            ? [t("User"), member.email].filter(Boolean).join(" · ")
+                            : `${t("Group")} · ${formatMemberCount(Number(member.memberCount), t)}`}
                         </Text>
                       </div>
                     </Group>
