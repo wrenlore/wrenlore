@@ -1,16 +1,29 @@
 # Changelog
 
-## Unreleased
+Before 1.0, WrenLore starts a new release line (such as `0.2.x` to `0.3.x`) for a substantial new product capability. Improvements to existing features, security updates and fixes increment the last number.
 
-### Space creation for members and agents
+## v0.2.1 - 2026-12-14
 
-- Owners and admins can enable **Settings → General → Allow members to create spaces**. Members can then use **Create space** for each project or team, regardless of how they sign in. Each space starts private with Full access for its creator. General stays unchanged.
-- Members who can create spaces can also grant that permission to a new read/write agent connection scoped to **All spaces I can access**. The MCP `create_space` tool returns the space URL and ID for publishing pages.
-- The workspace setting defaults to off. The database migration adds `api_keys.can_create_spaces` with a default of false, preserving existing token permissions. Turning off member creation leaves existing spaces and memberships intact.
+### Self-service spaces
 
-### Space access
+- Owners and admins can enable **Settings → General → Allow members to create spaces**. Members can then create a private space for each project or team, regardless of how they sign in. The creator gets Full access to that space and can share it with people or groups. General stays unchanged.
+- Members with permission can also let an agent create spaces. Opt in on a new read/write connection scoped to **All spaces I can access**. The MCP `create_space` tool returns the new space’s URL and ID.
+- The General page aligns both switches with the controls on the Security page, including on narrow screens.
 
-- The member picker keeps **User** or **Group** visible after selection, alongside the email address or group size. The member list uses the same distinction so administrators can check grants even when names match.
+### Group access
+
+- The member picker keeps **User** or **Group** visible after selection, alongside the email address or group size. The member list uses the same distinction when names match.
+- Fixed search results that could hide groups and a stale selection that could survive closing the picker. Added authenticated checks that group members retain access after a direct grant is removed.
+
+### Collections
+
+- Archiving a property now checks saved views for new-record defaults, including hidden fields. The dialog identifies the dependency. Clear the default in view settings, then archive the field from the Property menu without unhiding it.
+- Coordinated concurrent view saves, property changes and cell edits to protect saved views and avoid conflicting lock orders. Clients can supply an expected schema revision to detect stale saves.
+
+### Security and upgrades
+
+- Updated 12 dependencies to address 26 Dependabot alerts. See the [dependency maintenance notes](docs/security/dependencies-2026-12-14.md) for versions and compatibility details.
+- Back up PostgreSQL and file storage before upgrading. From v0.2.0, startup adds `api_keys.can_create_spaces` with a default of false. Existing tokens keep their permissions. Member space creation defaults to off. Disabling it later preserves existing spaces and access.
 
 ## v0.2.0 - 2026-12-01
 
