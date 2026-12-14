@@ -118,3 +118,10 @@ the release. No post-foundation upstream Docmost commit was cherry-picked, merge
 ported, translated or adapted. Synthetic data was used for browser, migration,
 concurrency and 10,000-record validation. The feature retains WrenLore's AGPL-3.0
 licensing and documented clean-cut policy.
+
+## December 2026 dependency maintenance
+
+The [December security update](../security/dependencies-2026-12-14.md) uses
+public npm package metadata, GitHub advisories and WrenLore regression tests.
+The Jest configuration change follows the installed package layout. No
+post-foundation Docmost code or proprietary material was used.
