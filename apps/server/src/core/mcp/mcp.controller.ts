@@ -41,7 +41,7 @@ export class McpController {
       request.raw['workspaceId'],
     );
     const server = new Server(
-      { name: 'wrenlore', version: '0.2.0' },
+      { name: 'wrenlore', version: '0.2.1' },
       {
         capabilities: { tools: {} },
         instructions:
