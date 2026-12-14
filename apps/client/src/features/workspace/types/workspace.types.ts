@@ -25,11 +25,13 @@ export interface IWorkspace {
   generativeAi?: boolean;
   disablePublicSharing?: boolean;
   mcpEnabled?: boolean;
+  membersCanCreateSpaces?: boolean;
   trashRetentionDays?: number;
   restrictApiToAdmins?: boolean;
 }
 
 export interface IWorkspaceSettings {
+  membersCanCreateSpaces?: boolean;
   ai?: IWorkspaceAiSettings;
   sharing?: IWorkspaceSharingSettings;
   api?: IWorkspaceApiSettings;

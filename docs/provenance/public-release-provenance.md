@@ -125,3 +125,11 @@ The [December security update](../security/dependencies-2026-12-14.md) uses
 public npm package metadata, GitHub advisories and WrenLore regression tests.
 The Jest configuration change follows the installed package layout. No
 post-foundation Docmost code or proprietary material was used.
+
+## Member and agent space creation
+
+The optional workspace policy, connection permission and tests extend
+WrenLore's existing role checks, space service and MCP transaction handling.
+The design comes from a self-service workspace requirement. Tests use synthetic
+accounts. No post-foundation upstream implementation or proprietary material
+was used.

@@ -3,6 +3,7 @@ import { UserRepo } from '@wrenlore/db/repos/user/user.repo';
 import { WorkspaceRepo } from '@wrenlore/db/repos/workspace/workspace.repo';
 import { PageRepo } from '@wrenlore/db/repos/page/page.repo';
 import { PageAccessService } from '../page/page-access/page-access.service';
+import WorkspaceAbilityFactory from '../casl/abilities/workspace-ability.factory';
 import SpaceAbilityFactory from '../casl/abilities/space-ability.factory';
 import { AgentTokenService } from './agent-token.service';
 import { User, Workspace } from '@wrenlore/db/types/entity.types';
@@ -72,6 +73,7 @@ describe('AgentTokenService audit attribution (#149)', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AgentTokenService,
+        WorkspaceAbilityFactory,
         { provide: 'KyselyModuleConnectionToken', useValue: db },
         { provide: UserRepo, useValue: {} },
         { provide: WorkspaceRepo, useValue: {} },

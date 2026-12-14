@@ -13,7 +13,12 @@ export const useUserRole = () => {
 
   const isMember = currentUser?.user?.role === UserRole.MEMBER;
 
-  return { isAdmin, isOwner, isMember };
+  const canCreateSpaces =
+    isAdmin ||
+    (isMember &&
+      currentUser?.workspace?.settings?.membersCanCreateSpaces === true);
+
+  return { isAdmin, isOwner, isMember, canCreateSpaces };
 };
 
 export default useUserRole;

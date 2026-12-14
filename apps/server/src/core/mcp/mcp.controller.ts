@@ -19,9 +19,7 @@ import {
 import { z } from 'zod';
 import { AgentTokenService } from '../agent-tokens/agent-token.service';
 import { AgentOperationsService } from './agent-operations.service';
-import { mcpTools } from './mcp.schemas';
 import { EnvironmentService } from '../../integrations/environment/environment.service';
-import { InstanceSettingRepo } from '@wrenlore/db/repos/instance-setting/instance-setting.repo';
 
 @Controller('mcp')
 export class McpController {
@@ -29,7 +27,6 @@ export class McpController {
     private readonly tokens: AgentTokenService,
     private readonly operations: AgentOperationsService,
     private readonly env: EnvironmentService,
-    private readonly settings: InstanceSettingRepo,
   ) {}
 
   @All()
@@ -52,17 +49,9 @@ export class McpController {
       },
     );
     server.setRequestHandler(ListToolsRequestSchema, async () => {
-      const collectionsEnabled = await this.settings.isCollectionsEnabled(
-        actor.workspace.id,
-      );
       return {
-        tools: Object.entries(mcpTools)
-          .filter(
-            ([name, tool]) =>
-              (!tool.write || actor.access === 'write') &&
-              (collectionsEnabled || !name.includes('collection')),
-          )
-          .map(([name, tool]) => {
+        tools: (await this.operations.availableTools(actor)).map(
+          ([name, tool]) => {
             const { $schema, ...schema } = z.toJSONSchema(tool.input, {
               io: 'input',
             });
@@ -77,7 +66,8 @@ export class McpController {
                 openWorldHint: false,
               },
             };
-          }),
+          },
+        ),
       };
     });
     server.setRequestHandler(CallToolRequestSchema, async (call) => {

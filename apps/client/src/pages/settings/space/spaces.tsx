@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 
 export default function Spaces() {
   const { t } = useTranslation();
-  const { isAdmin } = useUserRole();
+  const { canCreateSpaces } = useUserRole();
 
   return (
     <>
@@ -21,7 +21,7 @@ export default function Spaces() {
       <SettingsTitle title={t("Spaces")} />
 
       <Group my="md" justify="flex-end">
-        {isAdmin && <CreateSpaceModal />}
+        {canCreateSpaces && <CreateSpaceModal />}
       </Group>
 
       <SpaceList />

@@ -50,6 +50,19 @@ export const mcpTools = {
     input: z.object({ limit, offset }).strict(),
     write: false,
   },
+  create_space: {
+    description:
+      'Create a private space for the connected user, who receives Full access. Choose a unique alphanumeric slug. Returns the spaceId for create_page.',
+    input: z
+      .object({
+        name: z.string().trim().min(2).max(100),
+        slug: z.string().regex(/^[a-zA-Z0-9]{2,100}$/),
+        description: z.string().max(500).optional(),
+        requestKey,
+      })
+      .strict(),
+    write: true,
+  },
   list_pages: {
     description:
       'Browse a space. Omit parentPageId to list root pages, or supply a page ID to list its children. Does not return page bodies.',

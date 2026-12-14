@@ -24,6 +24,7 @@ import { UpdateWorkspaceUserRoleDto } from '../dto/update-workspace-user-role.dt
 import { UserRepo } from '@wrenlore/db/repos/user/user.repo';
 import { EnvironmentService } from '../../../integrations/environment/environment.service';
 import { DomainService } from '../../../integrations/environment/domain.service';
+import { sql } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { addDays } from 'date-fns';
 import { DISALLOWED_HOSTNAMES, WorkspaceStatus } from '../workspace.constants';
@@ -435,6 +436,23 @@ export class WorkspaceService {
         );
       }
 
+      const { membersCanCreateSpaces } = updateWorkspaceDto;
+      if (membersCanCreateSpaces !== undefined) {
+        const previous = settingsBefore.membersCanCreateSpaces === true;
+        if (previous !== membersCanCreateSpaces) {
+          before.membersCanCreateSpaces = previous;
+          after.membersCanCreateSpaces = membersCanCreateSpaces;
+        }
+        await trx
+          .updateTable('workspaces')
+          .set({
+            settings: sql`COALESCE(settings, '{}'::jsonb) ||
+              jsonb_build_object('membersCanCreateSpaces', ${membersCanCreateSpaces}::boolean)`,
+          })
+          .where('id', '=', workspaceId)
+          .execute();
+      }
+      delete updateWorkspaceDto.membersCanCreateSpaces;
       delete updateWorkspaceDto.restrictApiToAdmins;
       delete updateWorkspaceDto.aiSearch;
       delete updateWorkspaceDto.generativeAi;

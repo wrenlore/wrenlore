@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Space creation for members and agents
+
+- Owners and admins can enable **Settings → General → Allow members to create spaces**. Members can then use **Create space** for each project or team, regardless of how they sign in. Each space starts private with Full access for its creator. General stays unchanged.
+- Members who can create spaces can also grant that permission to a new read/write agent connection scoped to **All spaces I can access**. The MCP `create_space` tool returns the space URL and ID for publishing pages.
+- The workspace setting defaults to off. The database migration adds `api_keys.can_create_spaces` with a default of false, preserving existing token permissions. Turning off member creation leaves existing spaces and memberships intact.
+
 ## v0.2.0 - 2026-12-01
 
 ### Collections
