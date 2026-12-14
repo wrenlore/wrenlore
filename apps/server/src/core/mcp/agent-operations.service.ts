@@ -14,6 +14,7 @@ import { CommentRepo } from '@wrenlore/db/repos/comment/comment.repo';
 import { AgentTokenService } from '../agent-tokens/agent-token.service';
 import { AgentIdentity } from '../agent-tokens/agent-token.types';
 import { agentPerformedAuditMetadata } from '../../common/audit/agent-audit';
+import { SpaceService } from '../space/services/space.service';
 import { PageService } from '../page/services/page.service';
 import { SearchService } from '../search/search.service';
 import { CollaborationGateway } from '../../collaboration/collaboration.gateway';
@@ -34,6 +35,7 @@ export class AgentOperationsService {
     @InjectKysely() private readonly db: KyselyDB,
     private readonly tokens: AgentTokenService,
     private readonly members: SpaceMemberRepo,
+    private readonly spaces: SpaceService,
     private readonly pages: PageService,
     private readonly histories: PageHistoryRepo,
     private readonly comments: CommentRepo,
@@ -44,6 +46,18 @@ export class AgentOperationsService {
     private readonly collections: CollectionService,
     private readonly settings: InstanceSettingRepo,
   ) {}
+
+  async availableTools(actor: AgentIdentity) {
+    const collectionsEnabled = await this.settings.isCollectionsEnabled(
+      actor.workspace.id,
+    );
+    return Object.entries(mcpTools).filter(
+      ([name, tool]) =>
+        (!tool.write || actor.access === 'write') &&
+        (name !== 'create_space' || this.tokens.canCreateSpace(actor)) &&
+        (collectionsEnabled || !name.includes('collection')),
+    );
+  }
 
   private summary(page: any) {
     return {
@@ -78,9 +92,6 @@ export class AgentOperationsService {
     }
     switch (name as McpToolName) {
       case 'get_context': {
-        const collectionsEnabled = await this.settings.isCollectionsEnabled(
-          actor.workspace.id,
-        );
         return {
           user: { id: actor.user.id, name: actor.user.name },
           agentName: actor.agentName,
@@ -88,13 +99,7 @@ export class AgentOperationsService {
           workspace: { id: actor.workspace.id, name: actor.workspace.name },
           access: actor.access,
           spaceIds: actor.spaceIds,
-          tools: Object.entries(mcpTools)
-            .filter(
-              ([toolName, candidate]) =>
-                (!candidate.write || actor.access === 'write') &&
-                (collectionsEnabled || !toolName.includes('collection')),
-            )
-            .map(([n]) => n),
+          tools: (await this.availableTools(actor)).map(([n]) => n),
         };
       }
       case 'list_spaces': {
@@ -192,6 +197,24 @@ export class AgentOperationsService {
             response?.status ?? 503,
           );
         return { ...this.summary(page), ...response.result };
+      }
+      case 'create_space': {
+        this.tokens.assertCanCreateSpace(actor);
+        return this.writeOnce(actor, name, args, async (trx, current) => {
+          const space = await this.spaces.createWithMembership(
+            current.user.id,
+            current.workspace.id,
+            { name: args.name, slug: args.slug, description: args.description },
+            trx,
+          );
+          return {
+            spaceId: space.id,
+            name: space.name,
+            slug: space.slug,
+            url: `${this.env.getAppUrl()}/s/${space.slug}`,
+            persisted: true,
+          };
+        });
       }
       case 'create_page': {
         await this.tokens.requireSpace(actor, args.spaceId, true);
@@ -567,6 +590,7 @@ export class AgentOperationsService {
         trx,
       );
       this.tokens.assertWrite(current);
+      if (tool === 'create_space') this.tokens.assertCanCreateSpace(current);
       if (args.spaceId)
         await this.tokens.requireSpace(current, args.spaceId, true, trx);
       if (args.pageId)
@@ -588,6 +612,13 @@ export class AgentOperationsService {
         if (!existing.result)
           throw new ConflictException(
             'Operation is not complete; retry the same request',
+          );
+        if (tool === 'create_space')
+          await this.tokens.requireSpace(
+            current,
+            (existing.result as any).spaceId,
+            true,
+            trx,
           );
         if ((existing.result as any).pageId)
           await this.tokens.requirePage(
@@ -623,8 +654,13 @@ export class AgentOperationsService {
           actorId: actor.user.id,
           actorType: 'user',
           event: `agent.${tool}`,
-          resourceType: tool === 'add_comment' ? 'comment' : 'page',
-          resourceId: result.commentId ?? result.pageId,
+          resourceType:
+            tool === 'create_space'
+              ? 'space'
+              : tool === 'add_comment'
+                ? 'comment'
+                : 'page',
+          resourceId: result.commentId ?? result.pageId ?? result.spaceId,
           spaceId: result.spaceId,
           metadata: agentPerformedAuditMetadata(current, {
             operationId: id,

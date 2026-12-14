@@ -35,6 +35,7 @@ export interface ApiKeys {
   agentName: string | null;
   access: Generated<string>;
   spaceIds: string[] | null;
+  canCreateSpaces: Generated<boolean>;
   createdAt: Generated<Timestamp>;
   deletedAt: Timestamp | null;
   expiresAt: Timestamp | null;

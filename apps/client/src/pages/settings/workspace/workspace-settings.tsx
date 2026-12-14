@@ -4,6 +4,7 @@ import WorkspaceIcon from "@/features/workspace/components/settings/components/w
 import { useTranslation } from "react-i18next";
 import { getAppName } from "@/lib/config.ts";
 import { Helmet } from "react-helmet-async";
+import { SpaceCreationSetting } from "@/features/space/components/space-creation-setting";
 import { CollectionSetting } from "@/features/collection/components/collection-setting";
 
 export default function WorkspaceSettings() {
@@ -16,6 +17,7 @@ export default function WorkspaceSettings() {
       <SettingsTitle title={t("General")} />
       <WorkspaceIcon />
       <WorkspaceNameForm />
+      <SpaceCreationSetting />
       <CollectionSetting />
     </>
   );

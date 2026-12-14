@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Code,
   Divider,
   Group,
@@ -22,6 +24,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import useUserRole from "@/hooks/use-user-role";
 import { useAtomValue } from "jotai";
 import {
   userAtom,
@@ -37,12 +40,14 @@ interface AgentToken {
   agentName: string;
   access: "read" | "write";
   spaceIds: string[] | null;
+  canCreateSpaces: boolean;
   expiresAt: string | null;
   deletedAt: string | null;
   lastUsedAt: string | null;
 }
 
 export default function AgentConnections() {
+  const { t } = useTranslation();
   const user = useAtomValue(userAtom);
   const workspace = useAtomValue(workspaceAtom);
   const client = useQueryClient();
@@ -61,6 +66,9 @@ export default function AgentConnections() {
   const [agentName, setAgentName] = useState("");
   const [access, setAccess] = useState<string | null>("read");
   const [scope, setScope] = useState<string | null>("all");
+  const { canCreateSpaces } = useUserRole();
+  const [allowCreate, setAllowCreate] = useState(false);
+  const canDelegate = canCreateSpaces && access === "write" && scope === "all";
   const [selected, setSelected] = useState<string[]>([]);
   const [duration, setDuration] = useState<string | null>("90");
   const [busy, setBusy] = useState(false);
@@ -110,12 +118,14 @@ export default function AgentConnections() {
         agentName,
         access,
         spaceIds: scope === "all" ? null : selected,
+        canCreateSpaces: canDelegate && allowCreate,
         expiresAt:
           duration === "never"
             ? null
             : new Date(Date.now() + Number(duration) * 86400000).toISOString(),
       });
       setSecret(response.data.token);
+      setAllowCreate(false);
       setName("");
       setAgentName("");
       await client.invalidateQueries({ queryKey: ["agent-tokens"] });
@@ -175,7 +185,10 @@ export default function AgentConnections() {
           <Select
             label="Access"
             value={access}
-            onChange={setAccess}
+            onChange={(value) => {
+              setAccess(value);
+              setAllowCreate(false);
+            }}
             allowDeselect={false}
             data={[
               { value: "read", label: "Read only" },
@@ -198,13 +211,26 @@ export default function AgentConnections() {
         <Select
           label="Spaces"
           value={scope}
-          onChange={setScope}
+          onChange={(value) => {
+            setScope(value);
+            setAllowCreate(false);
+          }}
           allowDeselect={false}
           data={[
             { value: "all", label: "All spaces I can access" },
             { value: "selected", label: "Selected spaces" },
           ]}
         />
+        {canDelegate && (
+          <Checkbox
+            label={t("Allow this agent to create spaces")}
+            description={t(
+              "New spaces start private. You receive Full access and the agent can add pages.",
+            )}
+            checked={allowCreate}
+            onChange={(event) => setAllowCreate(event.currentTarget.checked)}
+          />
+        )}
         {scope === "selected" && (
           <MultiSelect
             label="Allowed spaces"
@@ -274,6 +300,11 @@ export default function AgentConnections() {
                         {token.spaceIds
                           ? `${token.spaceIds.length} selected spaces`
                           : "Your accessible spaces"}
+                        {token.canCreateSpaces && (
+                          <>{" · "}{canCreateSpaces
+                            ? t("Space creation enabled")
+                            : t("Space creation paused")}</>
+                        )}
                       </Text>
                     </Table.Td>
                     <Table.Td>

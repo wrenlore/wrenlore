@@ -30,6 +30,11 @@ import {
 import { User, Workspace } from '@wrenlore/db/types/entity.types';
 import { AgentIdentity } from './agent-token.types';
 import { z } from 'zod';
+import WorkspaceAbilityFactory from '../casl/abilities/workspace-ability.factory';
+import {
+  WorkspaceCaslAction,
+  WorkspaceCaslSubject,
+} from '../casl/interfaces/workspace-ability.type';
 
 export const createAgentTokenSchema = z
   .object({
@@ -45,6 +50,7 @@ export const createAgentTokenSchema = z
       ),
     access: z.enum(['read', 'write']),
     spaceIds: z.array(z.uuid()).min(1).max(100).nullable().default(null),
+    canCreateSpaces: z.boolean().default(false),
     expiresAt: z.iso.datetime().nullable().default(null),
   })
   .strict();
@@ -55,6 +61,7 @@ const publicFields = [
   'agentName',
   'access',
   'spaceIds',
+  'canCreateSpaces',
   'createdAt',
   'expiresAt',
   'lastUsedAt',
@@ -71,6 +78,7 @@ export class AgentTokenService {
     private readonly pages: PageRepo,
     private readonly pageAccess: PageAccessService,
     private readonly spaces: SpaceAbilityFactory,
+    private readonly workspaceAbility: WorkspaceAbilityFactory,
   ) {}
 
   async list(user: User) {
@@ -93,6 +101,7 @@ export class AgentTokenService {
       throw new BadRequestException('Expiry must be in the future');
     }
     const identity: AgentIdentity = { user, workspace, tokenId: '', ...args };
+    if (args.canCreateSpaces) this.assertCanCreateSpace(identity);
     for (const id of args.spaceIds ?? []) await this.requireSpace(identity, id);
     const id = randomUUID();
     const token = `wrl_${id}.${randomBytes(32).toString('base64url')}`;
@@ -105,6 +114,7 @@ export class AgentTokenService {
           agentName: args.agentName,
           access: args.access,
           spaceIds: args.spaceIds,
+          canCreateSpaces: args.canCreateSpaces,
           tokenHash: digest(token).toString('hex'),
           creatorId: user.id,
           workspaceId: workspace.id,
@@ -124,6 +134,7 @@ export class AgentTokenService {
           metadata: agentConnectionManagedAuditMetadata(args.agentName, {
             access: args.access,
             spaceIds: args.spaceIds,
+            canCreateSpaces: args.canCreateSpaces,
             expiresAt: args.expiresAt,
           }),
         })
@@ -225,6 +236,7 @@ export class AgentTokenService {
       agentName: row.agentName,
       access: row.access,
       spaceIds: row.spaceIds,
+      canCreateSpaces: row.canCreateSpaces,
     };
   }
 
@@ -238,6 +250,23 @@ export class AgentTokenService {
       throw new ForbiddenException(
         'Agent access is restricted to workspace administrators',
       );
+    }
+  }
+
+  canCreateSpace(actor: AgentIdentity): boolean {
+    return (
+      actor.canCreateSpaces === true &&
+      actor.access === 'write' &&
+      actor.spaceIds === null &&
+      this.workspaceAbility
+        .createForUser(actor.user, actor.workspace)
+        .can(WorkspaceCaslAction.Create, WorkspaceCaslSubject.Space)
+    );
+  }
+
+  assertCanCreateSpace(actor: AgentIdentity) {
+    if (!this.canCreateSpace(actor)) {
+      throw new ForbiddenException('This connection cannot create spaces');
     }
   }
 

@@ -40,27 +40,11 @@ export class SpaceService {
     workspaceId: string,
     createSpaceDto: CreateSpaceDto,
     trx?: KyselyTransaction,
-  ): Promise<Space> {
-    let space = null;
-
-    await executeTx(
+  ): Promise<Space & { memberCount: number }> {
+    const space = await executeTx(
       this.db,
-      async (trx) => {
-        space = await this.create(
-          authUser.id,
-          workspaceId,
-          createSpaceDto,
-          trx,
-        );
-
-        await this.spaceMemberService.addUserToSpace(
-          authUser.id,
-          space.id,
-          SpaceRole.ADMIN,
-          workspaceId,
-          trx,
-        );
-      },
+      (tx) =>
+        this.createWithMembership(authUser.id, workspaceId, createSpaceDto, tx),
       trx,
     );
 
@@ -78,6 +62,24 @@ export class SpaceService {
     });
 
     return { ...space, memberCount: 1 };
+  }
+
+  // The caller records the browser or agent audit event.
+  async createWithMembership(
+    userId: string,
+    workspaceId: string,
+    dto: CreateSpaceDto,
+    trx: KyselyTransaction,
+  ): Promise<Space> {
+    const space = await this.create(userId, workspaceId, dto, trx);
+    await this.spaceMemberService.addUserToSpace(
+      userId,
+      space.id,
+      SpaceRole.ADMIN,
+      workspaceId,
+      trx,
+    );
+    return space;
   }
 
   async create(

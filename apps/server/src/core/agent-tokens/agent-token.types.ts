@@ -5,6 +5,7 @@ export interface AgentIdentity {
   agentName: string;
   access: 'read' | 'write';
   spaceIds: string[] | null;
+  canCreateSpaces: boolean;
   user: User;
   workspace: Workspace;
 }

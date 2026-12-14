@@ -168,6 +168,175 @@ async function main() {
     );
     const context = await tool(rw, "get_context");
     assert.equal(context.agentName, "Francis");
+    // An ordinary member can create multiple spaces when enabled. The workspace
+    // role, other spaces and existing agent connections stay unchanged.
+    const email = `member-${run}@example.invalid`;
+    await http("/api/workspace/invites/create", {
+      emails: [email],
+      groupIds: [],
+      role: "member",
+    });
+    const [invite] =
+      await sql`select id,token from workspace_invitations where email=${email}`;
+    const accepted = await fetch(`${base}/api/workspace/invites/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        invitationId: invite.id,
+        token: invite.token,
+        name: "Test member",
+        password: key(),
+      }),
+    });
+    assert.ok(accepted.ok);
+    const headers = {
+      Cookie: accepted.headers.get("set-cookie").split(";", 1)[0],
+    };
+    const asMember = (route, body, status) =>
+      http(route, body, { headers, status });
+    const who = await asMember("/api/users/me");
+    assert.equal(who.user.role, "member");
+    const direct = { name: "First project", slug: `project${run}` };
+    const policy = { membersCanCreateSpaces: true };
+    const delegated = { ...tokenBody(), canCreateSpaces: true };
+    const old = await asMember("/api/agent-tokens", tokenBody());
+    assert.equal(old.canCreateSpaces, false);
+    await asMember("/api/workspace/update", policy, 403);
+    await asMember("/api/spaces/create", direct, 403);
+    await asMember("/api/agent-tokens", delegated, 403);
+    await http("/api/workspace/update", policy);
+    const project = await asMember("/api/spaces/create", direct);
+    const second = await asMember("/api/spaces/create", {
+      name: "Second project",
+      slug: `second${run}`,
+    });
+    assert.notEqual(project.id, second.id);
+    assert.equal((await asMember("/api/users/me")).user.role, "member");
+    await asMember("/api/workspace/update", { name: "Denied" }, 403);
+    await asMember("/api/spaces/info", { spaceId: a.id }, 404);
+    await asMember(
+      "/api/spaces/update",
+      { spaceId: a.id, name: "Denied" },
+      404,
+    );
+    await asMember("/api/agent-tokens", { ...delegated, access: "read" }, 403);
+    await asMember(
+      "/api/agent-tokens",
+      { ...delegated, spaceIds: [project.id] },
+      403,
+    );
+    const agent = await asMember("/api/agent-tokens", delegated);
+    const creator = await connect(agent.token);
+    const original = await connect(old.token);
+    const args = {
+      name: "Agent project",
+      slug: `agent${run}`,
+      requestKey: key(),
+    };
+    const discover = async (client, allowed) => {
+      assert.equal(
+        (await client.listTools()).tools.some((t) => t.name === "create_space"),
+        allowed,
+      );
+      assert.equal(
+        (await tool(client, "get_context")).tools.includes("create_space"),
+        allowed,
+      );
+    };
+    await discover(original, false);
+    await discover(creator, true);
+    await tool(original, "create_space", args, /cannot create spaces/);
+    await tool(
+      creator,
+      "create_space",
+      { ...args, userId: context.user.id },
+      /INVALID_ARGUMENTS/,
+    );
+    const creates = await Promise.all([
+      tool(creator, "create_space", args),
+      tool(creator, "create_space", args),
+    ]);
+    const result = creates[0];
+    assert.equal(result.spaceId, creates[1].spaceId);
+    assert.equal(creates.filter((x) => x.replayed).length, 1);
+    assert.equal(result.userId, who.user.id);
+    assert.equal(result.url, `${base}/s/${args.slug}`);
+    await tool(
+      creator,
+      "create_space",
+      { ...args, name: "Changed" },
+      /REQUEST_KEY_CONFLICT/,
+    );
+    const saved = await tool(creator, "create_page", {
+      spaceId: result.spaceId,
+      title: "First page",
+      markdown: "Project notes",
+      requestKey: key(),
+    });
+    assert.equal(saved.persisted, true);
+    for (const id of [project.id, second.id, result.spaceId]) {
+      const info = await asMember("/api/spaces/info", { spaceId: id });
+      assert.equal(info.membership.role, "admin");
+      assert.equal(info.visibility, "private");
+      await http("/api/spaces/info", { spaceId: id }, { status: 404 });
+      const rows =
+        await sql`select user_id,role from space_members where space_id=${id}`;
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].user_id, who.user.id);
+    }
+    const group = await http("/api/groups/create", {
+      name: `Project reviewers ${run}`,
+      userIds: [context.user.id],
+    });
+    await asMember("/api/spaces/members/add", {
+      spaceId: project.id,
+      groupIds: [group.id],
+      userIds: [],
+      role: "reader",
+    });
+    assert.equal(
+      (await http("/api/spaces/info", { spaceId: project.id })).membership.role,
+      "reader",
+    );
+    await http("/api/spaces/info", { spaceId: second.id }, { status: 404 });
+    await asMember("/api/groups/create", { name: "Denied" }, 403);
+    const receipts =
+      await sql`select actor_id,metadata from audit where event='agent.create_space' and resource_type='space' and resource_id=${result.spaceId}`;
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].actor_id, who.user.id);
+    assert.equal(receipts[0].metadata.viaAgent, true);
+    // A replay must not return the space once the user loses access.
+    const membership =
+      await sql`delete from space_members where space_id=${result.spaceId} returning *`;
+    try {
+      await tool(creator, "create_space", args, /not found|not available/i);
+    } finally {
+      await sql`insert into space_members ${sql(membership)}`;
+    }
+    await http("/api/workspace/update", { restrictApiToAdmins: true });
+    await http("/api/agent/tools/create_space", args, {
+      token: agent.token,
+      status: 403,
+    });
+    await http("/api/workspace/update", { restrictApiToAdmins: false });
+    await http("/api/workspace/update", { membersCanCreateSpaces: false });
+    await discover(creator, false);
+    await tool(creator, "create_space", args, /cannot create spaces/);
+    await http(
+      "/api/agent/tools/create_space",
+      { ...args, requestKey: key() },
+      { token: agent.token, status: 403 },
+    );
+    await asMember("/api/spaces/create", direct, 403);
+    assert.equal(
+      (await asMember("/api/spaces/info", { spaceId: project.id })).membership
+        .role,
+      "admin",
+    );
+    console.log(
+      "PASS: member creation, private grants, token opt-in, replay, policy reversal",
+    );
+
     assert.equal(context.attribution, "MCP Test User, via Francis");
     assert.deepEqual(
       (await tool(rw, "list_spaces")).items.map((s) => s.id),
