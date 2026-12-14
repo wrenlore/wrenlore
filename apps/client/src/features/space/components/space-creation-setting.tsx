@@ -1,4 +1,4 @@
-import { Switch } from "@mantine/core";
+import { SettingsSwitch } from "@/components/settings/settings-switch";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
@@ -26,8 +26,7 @@ export function SpaceCreationSetting() {
   if (!isAdmin) return null;
 
   return (
-    <Switch
-      mt="xl"
+    <SettingsSwitch
       label={t("Allow members to create spaces")}
       description={t(
         "Spaces start private. Creators get Full access to their own spaces and can share them with others. Turning this off leaves existing spaces and access unchanged.",

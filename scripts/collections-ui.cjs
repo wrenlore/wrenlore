@@ -80,6 +80,26 @@ async function main() {
     await page.goto(`${baseUrl}/settings/workspace`);
     const featureSwitch = page.getByLabel("Enable Collections");
     await featureSwitch.waitFor();
+    // Compare the visible tracks. Mantine's checkbox can span the whole row.
+    const desktop = page.viewportSize();
+    const spaceSwitch = page.getByRole("switch", {
+      name: "Allow members to create spaces",
+    });
+    await spaceSwitch.waitFor();
+    for (const viewport of [{ width: 360, height: 800 }, desktop]) {
+      await page.setViewportSize(viewport);
+      const field = await page.locator("input#name").boundingBox();
+      for (const control of [spaceSwitch, featureSwitch]) {
+        const track = await control
+          .locator("..")
+          .locator(".mantine-Switch-track")
+          .boundingBox();
+        assert.ok(
+          Math.abs(track.x + track.width - field.x - field.width) < 2,
+          `General settings switches align on the right at ${viewport.width}px`,
+        );
+      }
+    }
     assert.equal(await featureSwitch.isChecked(), false);
     await featureSwitch.evaluate((element) => element.click());
     await page.waitForFunction(
