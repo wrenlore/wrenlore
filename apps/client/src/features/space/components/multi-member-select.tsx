@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useDebouncedValue } from "@mantine/hooks";
 import { Group, MultiSelect, MultiSelectProps, Text } from "@mantine/core";
+import { formatMemberCount } from "@/lib/utils";
 import { IGroup } from "@/features/group/types/group.types.ts";
 import { useSearchSuggestionsQuery } from "@/features/search/queries/search-query.ts";
 import { CustomAvatar } from "@/components/ui/custom-avatar.tsx";
@@ -22,6 +23,7 @@ export interface MultiMemberOption {
   value: string;
   label: string;
   email?: string;
+  memberCount?: number;
   avatarUrl?: string | null;
   type: "user" | "group";
 }
@@ -34,17 +36,17 @@ const renderMultiSelectOption: MultiSelectProps["renderOption"] = ({
       <CustomAvatar
         avatarUrl={option["avatarUrl"]}
         size={20}
-        name={option.label}
+        name={option["name"]}
       />
     )}
     {option["type"] === "group" && <IconGroupCircle />}
     <div>
       <Text size="sm" lineClamp={1}>
-        {option.label}
+        {option["name"]}
       </Text>
-      {option["type"] === "user" && option["email"] && (
+      {option["detail"] && (
         <Text size="xs" c="dimmed" lineClamp={1}>
-          {option["email"]}
+          {option["detail"]}
         </Text>
       )}
     </div>
@@ -93,6 +95,7 @@ export function MultiMemberSelect({
       const groupItems = (suggestion?.groups ?? []).map((group: IGroup) => ({
         value: `group-${group.id}`,
         label: group.name,
+        memberCount: group.memberCount,
         type: "group" as const,
       }));
 
@@ -144,6 +147,7 @@ export function MultiMemberSelect({
       .map((group) => ({
         value: `group-${group.id}`,
         label: group.name,
+        memberCount: group.memberCount,
         type: "group" as const,
       }));
 
@@ -166,9 +170,40 @@ export function MultiMemberSelect({
     setData(newData);
   }, [spaceMembers, t, useSpaceMembers]);
 
+  // Mantine uses label for selected pills. Keep the original names for
+  // consumers such as the page permission editor.
+  const options = data.map(({ group, items }) => ({
+    group,
+    items: items.map((item) => {
+      const type = item.type === "user" ? t("User") : t("Group");
+      const detail =
+        item.type === "user"
+          ? item.email
+          : item.memberCount != null
+            ? formatMemberCount(Number(item.memberCount), t)
+            : undefined;
+      return {
+        ...item,
+        name: item.label,
+        detail,
+        label: [type, item.label, detail].filter(Boolean).join(" · "),
+      };
+    }),
+  }));
+
   return (
     <MultiSelect
-      data={data}
+      data={options}
+      styles={{
+        pill: {
+          flex: "1 1 100%",
+          justifyContent: "space-between",
+          height: "auto",
+          whiteSpace: "normal",
+          overflowWrap: "anywhere",
+          borderRadius: "var(--mantine-radius-sm)",
+        },
+      }}
       value={value}
       renderOption={renderMultiSelectOption}
       hidePickedOptions

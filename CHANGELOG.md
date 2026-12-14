@@ -8,6 +8,10 @@
 - Members who can create spaces can also grant that permission to a new read/write agent connection scoped to **All spaces I can access**. The MCP `create_space` tool returns the space URL and ID for publishing pages.
 - The workspace setting defaults to off. The database migration adds `api_keys.can_create_spaces` with a default of false, preserving existing token permissions. Turning off member creation leaves existing spaces and memberships intact.
 
+### Space access
+
+- The member picker keeps **User** or **Group** visible after selection, alongside the email address or group size. The member list uses the same distinction so administrators can check grants even when names match.
+
 ## v0.2.0 - 2026-12-01
 
 ### Collections

@@ -4,6 +4,7 @@ import { SearchResponseDto } from './dto/search-response.dto';
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB } from '@wrenlore/db/types/kysely.types';
 import { sql, SqlBool } from 'kysely';
+import { GroupRepo } from '@wrenlore/db/repos/group/group.repo';
 import { PageRepo } from '@wrenlore/db/repos/page/page.repo';
 import { SpaceMemberRepo } from '@wrenlore/db/repos/space/space-member.repo';
 import { ShareRepo } from '@wrenlore/db/repos/share/share.repo';
@@ -20,6 +21,7 @@ export class SearchService {
     private shareRepo: ShareRepo,
     private spaceMemberRepo: SpaceMemberRepo,
     private pagePermissionRepo: PagePermissionRepo,
+    private readonly groupRepo: GroupRepo,
   ) {}
 
   async searchPage(
@@ -239,6 +241,7 @@ export class SearchService {
       groups = await this.db
         .selectFrom('groups')
         .select(['id', 'name', 'description'])
+        .select(this.groupRepo.withMemberCount)
         .where((eb) =>
           eb(
             sql`LOWER(f_unaccent(groups.name))`,

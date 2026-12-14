@@ -50,6 +50,7 @@ async function main() {
     const page = await browser.newPage();
     const errors = [];
     const requests = [];
+    const stale = process.env.GROUP_UI_CASE === "stale";
     let submitted;
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/api/**", async (route) => {
@@ -70,7 +71,13 @@ async function main() {
                   ]
                 : [],
               groups: body.includeGroups
-                ? [{ id: groupId, name: "Operations" }]
+                ? [
+                    {
+                      id: groupId,
+                      name: "Operations",
+                      memberCount: stale ? undefined : 4,
+                    },
+                  ]
                 : [],
               pages: body.includePages
                 ? [{ id: spaceA, title: `${body.spaceId}:${body.limit}` }]
@@ -93,7 +100,8 @@ async function main() {
       .getByTestId("suggestion-scope")
       .getByText(`${spaceA}:5`, { exact: true })
       .waitFor();
-    if (process.env.GROUP_UI_CASE === "stale") {
+    const pills = page.getByRole("dialog").locator(".mantine-Pill-root");
+    if (stale) {
       await page
         .getByRole("button", { name: "Add space members", exact: true })
         .click();
@@ -101,6 +109,12 @@ async function main() {
       await page
         .getByRole("option", { name: /operations@example.invalid/ })
         .click();
+      // Older servers omit the count. The group must still be identifiable.
+      await page.getByPlaceholder("Search for users and groups").click();
+      await page
+        .getByRole("option", { name: "Operations", exact: true })
+        .click();
+      assert.equal(await pills.last().innerText(), "Group · Operations");
       await page.locator(".mantine-Modal-close").click();
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       await page
@@ -138,7 +152,25 @@ async function main() {
     await page
       .getByText("Select a group", { exact: true })
       .waitFor({ timeout: 5000 });
-    await page.getByRole("option", { name: "Operations", exact: true }).click();
+    await page
+      .getByRole("option", { name: /operations@example.invalid/ })
+      .click();
+    assert.equal(
+      await pills.first().innerText(),
+      "User · Operations · operations@example.invalid",
+    );
+    await page.getByPlaceholder("Search for users and groups").click();
+    await page.getByRole("option", { name: /Operations.*4 members/ }).click();
+    await page.getByRole("listbox").waitFor({ state: "hidden" });
+    assert.deepEqual(await pills.allInnerTexts(), [
+      "User · Operations · operations@example.invalid",
+      "Group · Operations · 4 members",
+    ]);
+    // Undo the user selection while keeping the same-named group.
+    await pills.first().locator("button").click();
+    assert.deepEqual(await pills.allInnerTexts(), [
+      "Group · Operations · 4 members",
+    ]);
     await page
       .getByRole("textbox", { name: "Select role", exact: true })
       .click();

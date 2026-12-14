@@ -136,6 +136,16 @@ async function main() {
         owner,
       )
     ).data;
+    const suggestions = (
+      await http(
+        "/search/suggest",
+        { query: "Operations", includeUsers: true, includeGroups: true },
+        owner,
+      )
+    ).data;
+    assert.equal(suggestions.users[0].id, sameNameUser.id);
+    assert.equal(suggestions.groups[0].id, group.id);
+    assert.equal(Number(suggestions.groups[0].memberCount), 4);
     const space = (
       await http(
         "/spaces/create",
