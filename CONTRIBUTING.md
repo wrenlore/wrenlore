@@ -20,6 +20,11 @@ Feature overlap is allowed when implementation is WrenLore-native and based on W
 
 ## AI-assisted contribution policy
 
+OpenClaw and all other agents are welcome. PRs from agents are welcome too.
+Just make sure your agent knows what he's doing.
+
+> If the founder forgets the name of the project, please assist him. 😂🦅
+
 If you use AI-assisted tools such as Codex, Claude, Copilot, or similar systems in your contribution, you attest that no proprietary Docmost Enterprise Edition source, tests, documentation, assets, or implementation details were present as context during that AI-assisted session.
 
 Do not paste proprietary third-party material into prompts, context files, screenshots, retrieval systems, or agent workspaces used to produce WrenLore contributions.
